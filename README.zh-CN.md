@@ -76,8 +76,10 @@ Windows PowerShell 下，Claude Code 个人级安装命令如下：
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills"
 git clone https://github.com/RelinRan/arkcli-film.git "$env:USERPROFILE\.claude\skills\arkcli-film"
-```安装后新开 Codex 或 Claude Code 会话，让 Agent 发现 skill。请保留目录名 `arkcli-film`。
-## 可选：安装和使用 Ark CLI
+```
+
+安装后新开 Codex 或 Claude Code 会话，让 Agent 发现 skill。请保留目录名 `arkcli-film`。
+## Ark CLI 安装与使用
 
 只有实际调用 Ark 生成图片或视频时才需要 Ark CLI。编剧、导演、提示词准备和离线审查均无需安装。
 
@@ -127,6 +129,7 @@ python scripts/ark_film_generate.py path/to/request.json --kind video
 python scripts/ark_film_generate.py path/to/request.json --kind image --confirm
 python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 ```
+
 ## 推荐项目目录
 
 ```text

@@ -76,8 +76,10 @@ On Windows PowerShell, install Claude Code skills to `%USERPROFILE%\.claude\skil
 ```powershell
 New-Item -ItemType Directory -Force "$env:USERPROFILE\.claude\skills"
 git clone https://github.com/RelinRan/arkcli-film.git "$env:USERPROFILE\.claude\skills\arkcli-film"
-``` Start a new Codex or Claude Code session after installation so it can discover the skill. Keep the folder name `arkcli-film`.
-## Optional: install and use Ark CLI
+```
+
+Start a new Codex or Claude Code session after installation so it can discover the skill. Keep the folder name `arkcli-film`.
+## Ark CLI
 
 Ark CLI is needed only for real Ark image or video generation. Writing, directing, prompt preparation, and offline review do not require it.
 
@@ -127,6 +129,7 @@ Review the request JSON, model, references, output location, and expected cost f
 python scripts/ark_film_generate.py path/to/request.json --kind image --confirm
 python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 ```
+
 ## Suggested project layout
 
 ```text
