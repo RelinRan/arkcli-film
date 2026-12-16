@@ -1,0 +1,170 @@
+{
+  "retrieved": "2026-12-16",
+  "ark_cli_version_observed": "1.0.50",
+  "ark_docs": [
+    [
+      "ark-cli.md",
+      "https://docs.volcengine.com/docs/ark/ark-cli?lang=zh"
+    ],
+    [
+      "chat-and-generation.md",
+      "https://docs.volcengine.com/docs/ark/chat-and-generation?lang=zh"
+    ],
+    [
+      "seedream-5-5.md",
+      "https://docs.volcengine.com/docs/ark/seedream-5-5?lang=en"
+    ],
+    [
+      "image-generation-api.md",
+      "https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh"
+    ],
+    [
+      "seedance-2-5.md",
+      "https://docs.volcengine.com/docs/ark/seedance-2-5?lang=zh"
+    ],
+    [
+      "seedance-2-5-prompt-guide.md",
+      "https://docs.volcengine.com/docs/ark/seedance-2-5-prompt-guide?lang=zh"
+    ],
+    [
+      "create-video-generation-task-api.md",
+      "https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh"
+    ],
+    [
+      "get-video-generation-task-api.md",
+      "https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh"
+    ],
+    [
+      "ark-document-skills.md",
+      "https://docs.volcengine.com/docs/ark/ark-document-skills?lang=en"
+    ]
+  ],
+  "policies": [
+    [
+      "policies/policy-microdrama-2026.html",
+      "https://www.nrta.gov.cn/art/2026/7/31/art_1588_73827.html"
+    ],
+    [
+      "policies/policy-ai-label-2025.html",
+      "https://www.nrta.gov.cn/art/2025/3/14/art_113_70340.html"
+    ],
+    [
+      "policies/policy-shortvideo-2021.html",
+      "https://www.nrta.gov.cn/art/2021/12/15/art_110_59299.html"
+    ],
+    [
+      "policies/douyin-miniapp-short-drama.html",
+      "https://partner.open-douyin.com/docs/resource/zh-CN/mini-app/operation/industry-norm/1/short-drama-app-operation"
+    ]
+  ],
+  "seedream_tips": [
+    [
+      "seedream-prompt-manual.html",
+      "https://jimeng.jianying.com/tutorials/seedream-5-5/"
+    ]
+  ],
+  "drama_skills": {
+    "repository": "https://github.com/zenstory-ai/drama-skills",
+    "license": "MIT (cached in drama-skills-LICENSE.txt)",
+    "cached_files": [
+      "drama-docs_short-drama-script-format-template.md",
+      "drama-docs_short-drama-storyboard-script-template.md",
+      "drama-skills-LICENSE.json",
+      "drama-skills-LICENSE.txt",
+      "drama-skills-sources.md",
+      "drama-skills-tree.json",
+      "drama-skills_short-drama-breakdown_SKILL.md",
+      "drama-skills_short-drama-review_SKILL.md",
+      "drama-skills_short-drama-storyboard_SKILL.md",
+      "drama-skills_short-drama-write_SKILL.md"
+    ],
+    "note": "Relevant source SKILLs/templates cached for method inspection; this skill paraphrases methods and does not incorporate their long-form templates."
+  },
+  "files": [
+    {
+      "path": "ark-cli.md",
+      "url": "https://docs.volcengine.com/docs/ark/ark-cli?lang=zh",
+      "status": "cached",
+      "bytes": 7949
+    },
+    {
+      "path": "chat-and-generation.md",
+      "url": "https://docs.volcengine.com/docs/ark/chat-and-generation?lang=zh",
+      "status": "cached",
+      "bytes": 19339
+    },
+    {
+      "path": "seedream-5-5.md",
+      "url": "https://docs.volcengine.com/docs/ark/seedream-5-5?lang=en",
+      "status": "cached",
+      "bytes": 64696
+    },
+    {
+      "path": "image-generation-api.md",
+      "url": "https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh",
+      "status": "cached",
+      "bytes": 43472
+    },
+    {
+      "path": "seedance-2-5.md",
+      "url": "https://docs.volcengine.com/docs/ark/seedance-2-5?lang=zh",
+      "status": "cached",
+      "bytes": 174052
+    },
+    {
+      "path": "seedance-2-5-prompt-guide.md",
+      "url": "https://docs.volcengine.com/docs/ark/seedance-2-5-prompt-guide?lang=zh",
+      "status": "cached",
+      "bytes": 101097
+    },
+    {
+      "path": "create-video-generation-task-api.md",
+      "url": "https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh",
+      "status": "cached",
+      "bytes": 33766
+    },
+    {
+      "path": "get-video-generation-task-api.md",
+      "url": "https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh",
+      "status": "cached",
+      "bytes": 6700
+    },
+    {
+      "path": "ark-document-skills.md",
+      "url": "https://docs.volcengine.com/docs/ark/ark-document-skills?lang=en",
+      "status": "cached",
+      "bytes": 4644
+    },
+    {
+      "path": "policies/policy-microdrama-2026.html",
+      "url": "https://www.nrta.gov.cn/art/2026/7/31/art_1588_73827.html",
+      "status": "cached",
+      "bytes": 36710
+    },
+    {
+      "path": "policies/policy-ai-label-2025.html",
+      "url": "https://www.nrta.gov.cn/art/2025/3/14/art_113_70340.html",
+      "status": "cached",
+      "bytes": 18403
+    },
+    {
+      "path": "policies/policy-shortvideo-2021.html",
+      "url": "https://www.nrta.gov.cn/art/2021/12/15/art_110_59299.html",
+      "status": "cached",
+      "bytes": 25009
+    },
+    {
+      "path": "policies/douyin-miniapp-short-drama.html",
+      "url": "https://partner.open-douyin.com/docs/resource/zh-CN/mini-app/operation/industry-norm/1/short-drama-app-operation",
+      "status": "cached",
+      "bytes": 1100298
+    },
+    {
+      "path": "seedream-prompt-manual.html",
+      "url": "https://jimeng.jianying.com/tutorials/seedream-5-5/",
+      "status": "cached",
+      "bytes": 268127
+    }
+  ],
+  "policy_summary": "references/policy.md; authoritative cached HTML is in policies/"
+}

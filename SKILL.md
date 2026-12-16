@@ -1,0 +1,33 @@
+---
+name: arkcli-film
+description: 编写、返修微短剧剧本并制作分镜、Seedream/Seedance 请求文件及 Ark CLI 生成流程；适用于短剧创作、政策自查和媒体制作项目。
+---
+
+# Ark CLI Film
+
+用于项目内短剧编剧、剧本返修、分镜和 Ark CLI 图片/视频工作流。先识别项目规范与现有资产，再按需读取 references。政策自查是创作风险筛查，不替代法律意见或平台审核。
+
+首次使用 Ark CLI 时分别查询公共模型目录和当前身份可调用资源，报告 CLI 版本、查询日期、分页/失败范围；公开支持不代表账号开通。默认意图为 Doubao-Seedream-5.5 和 Doubao-Seedance-2.5-flash，必须映射到当期真实可调用 ID，不可用则报告候选，不擅自换模型或改 profile。见 references/ark-cli.md。
+
+剧本按常规可拍摄格式撰写/返修，默认每集65–75秒；若分集任务尚未指定时长，先询问采用默认范围还是自定义时长；用户已指定则直接执行。保留全部情节，放不下就增加集数。详见 references/screenplay.md。分镜详见 references/storyboard.md。每次写角色图片提示词，先读 references/seedream-character-image-guide.md；图片和视频提示词完成后按 references/policy.md 自检，并在交付前修正不符合项。
+
+Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索日期为 2026-12-16；它们便于离线查阅，但不保证始终是最新版本。首次使用、CLI/schema 与快照不一致、模型或规则可能变化、以及政策发布前，按 references/generation.md 核验当前官方资料；无法联网时明确标注快照日期，不声称已确认当前规则。
+
+项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、reference-images/、video/、creator-center/、evidence/、editing/、scripts/；并在项目根目录下建立 reference-images/scenes、machinery、characters、weapons、relay。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
+
+图片/视频 JSON 与目标图/视频同名、放在对应目录，只保留接口原生请求字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的 reference-images/ 类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP01-S01.mp4、EP01-S01-F/L/K.png 仅为通用示例，L 只在生成后存在。响应保存同基名.response.json。
+
+唯一通用执行器 scripts/ark_film_generate.py 可复制到项目 scripts/，原样传递编辑后的完整 JSON 给 Ark CLI，不静默丢字段。默认只做离线校验和预览；实际图片或视频 API 调用必须先取得用户对该次生成的明确确认，并加 --confirm。提示词编写授权不等于媒体生成授权。不得为技能验证提交生成任务。
+
+其他细则见 references/generation.md：执行前先核对本机 CLI Action/schema、当前模型 supported_params、帧连续性、台词/声音及预计时长；官方契约不支持的字段不得写入 JSON 或声称已生效。
+
+## 工作模式与规则优先级
+
+按请求进入编剧/返修、导演分镜、图片提示词/JSON、视频提示词/JSON模式，分别读取 references/screenplay.md、storyboard.md、seedream-character-image-guide.md、generation.md；生成后读取 references/media-review.md 核验实际媒体；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
+
+提示词先以缓存的 references/official/文档为准。Seedream 按 image-generation-api.md 的模型参数、输入限制和提示词长度要求；Seedance 按 create-video-generation-task-api.md、seedance-2-5.md 和 seedance-2-5-prompt-guide.md 的任务类型、素材 role、时长、比例、音频和提示词规则。编写 Seedance 视频提示词时，按需使用已缓存的官方 Seedance 提示词优化指南；不自动联网更新。优化建议不是 API 规范，须核对它仍匹配真实参考素材、剧情、人物连续性、项目音频约束及当前模型 schema。不得把提示词建议、工作流备注或本地路径写成 API 字段。
+
+政策自查要定位具体文本/镜头/素材、说明依据和风险、提出最小修订并复查；只报告文本初筛结果和待人工/平台核验事项，不承诺合规审批、备案、许可或发布通过。实际图片或视频生成必须针对本次任务另获明确授权。
+
+
+
