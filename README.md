@@ -79,35 +79,54 @@ git clone https://github.com/RelinRan/arkcli-film.git "$env:USERPROFILE\.claude\
 ``` Start a new Codex or Claude Code session after installation so it can discover the skill. Keep the folder name `arkcli-film`.
 ## Optional: install and use Ark CLI
 
-Real Ark generation requires Ark CLI and npm. The current Ark CLI quick start lists Node.js 16 or later; some newer Agent Plan integrations require Node.js 18 or later. From PowerShell:
+Ark CLI is needed only for real Ark image or video generation. Writing, directing, prompt preparation, and offline review do not require it.
 
-```powershell
+### Prerequisites
+
+- Node.js 16 or later for Ark CLI; some newer Agent Plan integrations require Node.js 18 or later.
+- npm.
+
+### Install Ark CLI
+
+Run in PowerShell or a terminal:
+
+```bash
 node --version
 npm --version
 npm install -g @volcengine/ark-cli@latest
 arkcli --version
+```
+
+### Authenticate
+
+```bash
 arkcli auth login
 arkcli auth status
 ```
 
-For a remote machine without a browser, use `arkcli auth login --no-browser` and follow the terminal instructions. Before generation, check which models the current CLI supports and which are enabled for the account. Defaults are Doubao Seedream 5.5 for images and Doubao Seedance 2.5 Flash for video, subject to current callable model IDs.
+On a remote machine without a browser, run `arkcli auth login --no-browser` and follow the terminal instructions.
 
-Preview a request offline without calling Ark:
+### Check model availability
 
-```powershell
-python scripts/ark_film_generate.py path\to\request.json --kind image
-python scripts/ark_film_generate.py path\to\request.json --kind video
+Before generation, check the models supported by the current CLI and the models enabled for the account. The defaults are Doubao Seedream 5.5 for images and Doubao Seedance 2.5 Flash for video; use the current callable model IDs.
+
+### Preview requests offline
+
+These commands validate and preview the request without calling Ark:
+
+```bash
+python scripts/ark_film_generate.py path/to/request.json --kind image
+python scripts/ark_film_generate.py path/to/request.json --kind video
 ```
 
-Submit a real request only after reviewing its JSON, model, references, output location, and expected cost, and explicitly confirming that generation:
+### Submit a generation request
 
-```powershell
-python scripts/ark_film_generate.py path\to\request.json --kind image --confirm
-python scripts/ark_film_generate.py path\to\request.json --kind video --confirm
+Review the request JSON, model, references, output location, and expected cost first. Add `--confirm` only when you authorize that specific generation:
+
+```bash
+python scripts/ark_film_generate.py path/to/request.json --kind image --confirm
+python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 ```
-
-If you only use the writing, directing, prompt, or offline review features, do not install Ark CLI.
-
 ## Suggested project layout
 
 ```text

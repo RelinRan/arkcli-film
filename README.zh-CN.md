@@ -79,35 +79,54 @@ git clone https://github.com/RelinRan/arkcli-film.git "$env:USERPROFILE\.claude\
 ```安装后新开 Codex 或 Claude Code 会话，让 Agent 发现 skill。请保留目录名 `arkcli-film`。
 ## 可选：安装和使用 Ark CLI
 
-调用 Ark 实际生成需要 Ark CLI 和 npm。当前 Ark CLI 快速入门要求 Node.js 16 或更新版本；部分较新的 Agent Plan 集成要求 Node.js 18 或更新版本。在 PowerShell 中运行：
+只有实际调用 Ark 生成图片或视频时才需要 Ark CLI。编剧、导演、提示词准备和离线审查均无需安装。
 
-```powershell
+### 环境要求
+
+- Ark CLI 使用 Node.js 16 或更新版本；部分较新的 Agent Plan 集成要求 Node.js 18 或更新版本。
+- npm。
+
+### 安装 Ark CLI
+
+在 PowerShell 或终端运行：
+
+```bash
 node --version
 npm --version
 npm install -g @volcengine/ark-cli@latest
 arkcli --version
+```
+
+### 认证
+
+```bash
 arkcli auth login
 arkcli auth status
 ```
 
-远程机器没有浏览器时，可使用 `arkcli auth login --no-browser` 并按终端提示操作。生成前查询当前 CLI 支持的模型及账号已开通的模型。默认图片模型为 Doubao Seedream 5.5，默认视频模型为 Doubao Seedance 2.5 Flash，实际使用以当前可调用的模型 ID 为准。
+远程机器没有浏览器时，运行 `arkcli auth login --no-browser` 并按终端提示完成认证。
 
-离线预览请求，不会调用 Ark：
+### 查询模型可用性
 
-```powershell
-python scripts/ark_film_generate.py path\to\request.json --kind image
-python scripts/ark_film_generate.py path\to\request.json --kind video
+生成前查询当前 CLI 支持的模型，以及账号已开通的模型。默认图片模型为 Doubao Seedream 5.5，默认视频模型为 Doubao Seedance 2.5 Flash；实际请求使用当前可调用的模型 ID。
+
+### 离线预览请求
+
+以下命令仅校验和预览请求，不会调用 Ark：
+
+```bash
+python scripts/ark_film_generate.py path/to/request.json --kind image
+python scripts/ark_film_generate.py path/to/request.json --kind video
 ```
 
-检查 JSON、模型、参考素材、输出位置和预期费用，并明确确认本次生成后，才提交真实请求：
+### 提交生成请求
 
-```powershell
-python scripts/ark_film_generate.py path\to\request.json --kind image --confirm
-python scripts/ark_film_generate.py path\to\request.json --kind video --confirm
+先检查请求 JSON、模型、参考素材、输出位置和预期费用。只有明确授权本次生成后，才添加 `--confirm`：
+
+```bash
+python scripts/ark_film_generate.py path/to/request.json --kind image --confirm
+python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 ```
-
-如果只使用编剧、导演、提示词或离线审查功能，无需安装 Ark CLI。
-
 ## 推荐项目目录
 
 ```text
