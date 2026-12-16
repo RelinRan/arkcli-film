@@ -7,6 +7,8 @@ A skill for short-drama writing, revision, directing, storyboards, policy-aware 
 ## Features
 
 - Screenplay writing and revision. Episode duration is configurable; 65–75 seconds is the default, and the agent asks whether to use it or a custom duration when the task does not specify one.
+- Tagged screenplay body format (`[AET]`, `[CDE]`, `[TAC]`, `[TSC]`) for searching and editing by line type.
+- An asset library: text descriptions for characters, costumes, scenes, props, weapons, machines, animals, actions, effects, and sounds, kept in sync with the screenplay's episodes and scenes and written to be used directly in Seedream/Seedance prompts.
 - Director-led shot design and storyboard continuity.
 - Seedream image and Seedance video request JSON, with reusable Ark CLI execution helpers.
 - Policy-aware content review and cached official references for offline use.
@@ -138,13 +140,15 @@ project/
 ├── screenplay/
 ├── settings/
 ├── storyboard/
+├── assets/
 ├── reference-images/
-│   ├── scenes/
-│   ├── machinery/
-│   ├── characters/
+│   ├── character/
+│   ├── costume/
+│   ├── scene/
+│   ├── props/
 │   ├── weapons/
-│   ├── items/
-│   ├── costumes/
+│   ├── machines/
+│   ├── animals/
 │   └── relay/
 ├── video/
 ├── creator-center/
@@ -154,7 +158,7 @@ project/
 └── tones/
 ```
 
-These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization.
+These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
 
 ## What each workflow does
 
@@ -164,6 +168,14 @@ The complete rules for each workflow are in the matching document under `referen
 
 Develop a short-drama premise into a shootable episode structure, or revise an existing screenplay while preserving its story events. The screenplay uses a standard screenplay format: title and version, episode title, scene headings (interior/exterior, location, time), visible action, character names, line-by-line dialogue, and only the performance and transition cues that are needed.
 
+Every line of the screenplay body starts with a fixed tag so that lines can be searched and edited by type. The whole script uses only four tags:
+
+- **Scene heading**: no tag. It states the episode, scene number, interior or exterior, location, and time, for example `EP001-S001 外景·学校门口·清晨` (exterior, school gate, early morning).
+- **`[AET]` action and environment**: describes what the audience can see and hear in the present tense. It does not state inner thoughts that cannot be shown.
+- **`[CDE]` character dialogue**: on its own line, with the character name followed by the line.
+- **`[TAC]` tone or action cue**: used only when necessary. It is written on its own line directly above the dialogue it applies to, as a short parenthetical, for example `[TAC]（低声）` (in a low voice).
+- **`[TSC]` transition cue**: such as "cut to" or "fade out". Written only when needed; not every scene requires one.
+
 - **Development and episode breakdown**: For a new drama, define the genre, target audience, central conflict, and ending direction first, then structure the whole story and split it into episodes. Each episode states its goal, obstacle, key action, result or new information, and the hook it ends on.
 - **Adaptation and revision**: When adapting a novel or an old draft, use a plot-coverage table to map every story beat to its episode and scene. Before revising, diagnose the problems, rank them by impact, and locate each one to an episode, scene, or line.
 - **Duration**: Episode duration is set by the user or project; 65–75 seconds is the default, and the agent asks whether to use that default or a custom duration when the task leaves it open. Dialogue is estimated at natural speaking speed, with time allowed for action, reactions, and transitions, and the result is a per-scene timing plan. These are text estimates, not measured runtimes.
@@ -172,6 +184,30 @@ Develop a short-drama premise into a shootable episode structure, or revise an e
 - **Handoff**: The delivery notes which passages changed and why, what was preserved, and which facts the user still needs to decide.
 
 See [references/screenplay.md](references/screenplay.md) (Chinese).
+
+### Asset library
+
+Anything that appears in the picture or the sound and must stay consistent across scenes is described in text during screenwriting and stored in the project's `assets/` folder.
+
+| File | Contents |
+|---|---|
+| `character.md` | Leads, supporting roles, extras; appearance, age, special makeup |
+| `costume.md` | Everyday clothing, battle-worn clothing, wigs, wound makeup; different states of the same character |
+| `scene.md` | Living rooms, alleys, abandoned factories, and so on; interior or exterior, day or night, dressing requirements |
+| `props.md` | Letters, phones, keys, backpacks, and so on |
+| `weapons.md` | Performance props such as knives and guns; appearance, scenes of use, damage state |
+| `machines.md` | Cars, motorcycles, aircraft, and so on |
+| `animals.md` | Cats, dogs, pets, and so on |
+| `actions.md` | Chases, falls, fights; participating characters, location, stunt-direction needs |
+| `effects.md` | Sparks, smoke, breakage; practical or post-production |
+| `sound.md` | Ambient and action sounds such as rain or explosions |
+
+- **Entries**: each asset has one entry with its category and state, the scenes it appears in, a description, and a note on changes. The description is written the way a Seedream/Seedance prompt is written and covers only what a camera can record or a microphone can capture. Storyboards and prompts reuse the visible features and the state applicable to the current shot.
+- **Sync with the screenplay**: an entry's scene list matches the scene numbers in the screenplay's scene headings. When the screenplay adds a character, prop, or scene, or when an asset's appearance or state changes, the other side is updated in the same edit, and a two-way check is run before delivery.
+- **Reference images**: the subfolders of `reference-images/` match the asset files of the same name, and each reference image and its request JSON are stored in the matching subfolder. `relay/` holds only relay frames.
+- **Music**: videos generated by Seedance do not include theme music or BGM. Music is not written into prompts or request JSON; it may be recorded only as a post-production suggestion in a separate section of `sound.md`.
+
+See [references/assets.md](references/assets.md) (Chinese).
 
 ### Directing and storyboards
 
@@ -189,9 +225,9 @@ Timing is reviewed again after any shot change. See [references/storyboard.md](r
 
 Prepare image and video prompts from the actual story, approved character and asset references, and the cached Seedream/Seedance guidance.
 
-- **Character image prompts**: The project's visual baseline and character settings are read first, then the prompt is written for its purpose: model sheet, expression sheet, action sheet, costume detail, or video still. Appearance descriptions match the character settings word for word, and a prompt that uses reference images states what is referenced and what must stay unchanged.
+- **Character image prompts**: The project's visual baseline and character settings are read first, then the prompt is written for its purpose: model sheet, expression sheet, action sheet, costume detail, or video still. Appearance descriptions preserve the character's stable features and the applicable costume/state, and a prompt that uses reference images states what is referenced and what must stay unchanged.
 - **Image prompts**: describe composition, character or object identity, materials, lighting, and view requirements, with an aspect ratio that matches the target video.
-- **Video prompts**: describe visible events in time order: performance, camera movement, the role of each reference asset, the speaker of each line, and location-based sound. A shot with dialogue must have dialogue audio; a shot without dialogue keeps ambient or action sound. Music is not added by default.
+- **Video prompts**: describe visible events in time order: performance, camera movement, the role of each reference asset, the speaker of each line, and location-based sound. A shot with dialogue must have dialogue audio; a shot without dialogue keeps ambient or action sound. Appearance and sound descriptions come from the asset library, and theme music and BGM are not added.
 - **Pronunciation and voice**: Rare characters and characters with several readings are annotated with pinyin in a separate pronunciation aid. Voice bindings live in the project configuration and are not API parameters.
 - **Request JSON**: One editable native request JSON is stored beside each intended image and each shot, under the same base name as the media file. It contains only fields accepted by the selected model's current API schema; local paths, voice IDs, review status, and other project notes stay out of the request body.
 - **Policy check**: Finished prompts are checked against the policy references, and any non-compliant item is corrected before delivery.
@@ -213,11 +249,11 @@ A concise summary of the review points is in [references/policy.md](references/p
 
 ### Image generation and review
 
-Images are organized by category under `reference-images/`: `scenes/`, `machinery/`, `characters/`, `weapons/`, `items/`, and `costumes/`. Relay frames are kept under `reference-images/relay/`.
+Images are organized by category under `reference-images/`: `character/`, `costume/`, `scene/`, `props/`, `weapons/`, `machines/`, and `animals/`, each matching the asset file of the same name under `assets/`. Relay frames are kept under `reference-images/relay/`.
 
 - One editable native request JSON is stored beside each intended image.
 - The helper can preview a request offline or submit it to Ark once that specific generation is confirmed. Failed requests are not retried automatically, to avoid duplicate charges.
-- Returned images are checked against the screenplay, storyboard, and asset brief: whether identity, costume, and prop ownership are correct, whether the composition fits the shot's purpose, and whether there are malformed limbs, structural defects, unrelated objects, or garbled text.
+- Returned images are checked against the screenplay, storyboard, and asset entries: whether identity, costume, and prop ownership are correct, whether the composition fits the shot's purpose, and whether there are malformed limbs, structural defects, unrelated objects, or garbled text.
 - Findings are recorded with their location and cause. Only the affected fields in the request JSON are changed, and earlier responses are kept. The new generation needs its own confirmation.
 - The response is saved as `<base name>.response.json` for traceability.
 
@@ -243,7 +279,7 @@ See [references/deliverables.md](references/deliverables.md) (Chinese).
 
 ### Typical production flow
 
-1. Write or revise the screenplay and confirm the episode-duration choice.
+1. Write or revise the screenplay and confirm the episode-duration choice, keeping the asset descriptions under `assets/` in sync.
 2. Break each episode into timed shots and review directing, continuity, sound, and policy risks.
 3. Prepare and review image assets and their request JSON.
 4. Prepare video prompts and request JSON from the approved storyboard and references.
@@ -253,3 +289,7 @@ See [references/deliverables.md](references/deliverables.md) (Chinese).
 ## License and third-party material
 
 This repository uses the MIT License. It covers original repository material. Cached vendor documentation, government policy texts, and other third-party materials remain subject to their respective copyright and license terms.
+
+### Tagged-script handoff
+
+Tags apply to story paragraphs, not headings or review tables. Remove them before model/TTS input while retaining the original lines and cues. A scene can have multiple uniquely numbered shots. Asset entries map stable identities and applicable states to all episode/scene appearances; update both directions with affected timing. Reuse visible current-state features rather than whole documents or conflicting states. Music suggestions remain separate and are never submitted to generate theme music or BGM. See [assets.md](references/assets.md) and [screenplay.md](references/screenplay.md).

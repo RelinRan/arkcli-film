@@ -1,6 +1,6 @@
 ---
 name: arkcli-film
-description: 编写、返修微短剧剧本并制作分镜、Seedream/Seedance 请求文件及 Ark CLI 生成流程；适用于短剧创作、政策自查和媒体制作项目。
+description: 编写、返修微短剧剧本，维护与剧本同步的资产描述（角色、服装、场景、道具、武器、机械、动物、动作、特效、声音），制作分镜、Seedream/Seedance 请求文件及 Ark CLI 生成流程；适用于短剧创作、政策自查和媒体制作项目。
 ---
 
 # Ark CLI Film
@@ -9,13 +9,19 @@ description: 编写、返修微短剧剧本并制作分镜、Seedream/Seedance �
 
 首次使用 Ark CLI 时分别查询公共模型目录和当前身份可调用资源，报告 CLI 版本、查询日期、分页/失败范围；公开支持不代表账号开通。默认意图为 Doubao-Seedream-5.5 和 Doubao-Seedance-2.5-flash，必须映射到当期真实可调用 ID，不可用则报告候选，不擅自换模型或改 profile。见 references/ark-cli.md。
 
-剧本按常规可拍摄格式撰写/返修，默认每集65–75秒；若分集任务尚未指定时长，先询问采用默认范围还是自定义时长；用户已指定则直接执行。保留全部情节，放不下就增加集数。详见 references/screenplay.md。分镜详见 references/storyboard.md。每次写角色图片提示词，先读 references/seedream-character-image-guide.md；图片和视频提示词完成后按 references/policy.md 自检，并在交付前修正不符合项。
+剧本按常规可拍摄格式撰写/返修，默认每集65–75秒；若分集任务尚未指定时长，先询问采用默认范围还是自定义时长；用户已指定则直接执行。保留全部情节，放不下就增加集数。详见 references/screenplay.md。
+
+剧本正文的剧情段落以固定标记开头，便于检索和修改：场景标题写明场次编号、内外景、地点、时间（`## EP001-S001 外景·学校门口·清晨`，不加标记）；`[AET]` 动作与环境；`[CDE]` 人物对白，单独成行，人物名后接台词；`[TAC]` 语气或动作提示，确有必要时单独成行、放在所提示对白的上一行，如 `[TAC]（低声）`；`[TSC]` 转场提示，需要时再写。只用这四种标记。
+
+剧情中出现的角色、服装、场景、道具、武器、机械、动物、动作、特效、声音记录在项目文件夹 assets/ 下的 character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md。资产文字按 Seedream/Seedance 提示词的写法描述，每个条目标注出场的集数和场次。资产与正文互相依存：任何一处修改，都要在同一次改动内同步另一处，交付前做双向核对。Seedance 生成视频不加入主题音乐和 BGM，配乐不写入提示词和请求 JSON，只可作为后期建议记录。详见 references/assets.md。
+
+分镜详见 references/storyboard.md。每次写角色图片提示词，先读 references/seedream-character-image-guide.md；图片和视频提示词完成后按 references/policy.md 自检，并在交付前修正不符合项。
 
 Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索日期为 2026-12-16；它们便于离线查阅，但不保证始终是最新版本。首次使用、CLI/schema 与快照不一致、模型或规则可能变化、以及政策发布前，按 references/generation.md 核验当前官方资料；无法联网时明确标注快照日期，不声称已确认当前规则。
 
-项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、settings/、storyboard/、reference-images/{scenes,machinery,characters,weapons,items,costumes,relay}/、video/、creator-center/、evidence/、editing/、scripts/、tones/。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
+项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、settings/、storyboard/、assets/、reference-images/{character,costume,scene,props,weapons,machines,animals,relay}/、video/、creator-center/、evidence/、editing/、scripts/、tones/。reference-images/ 的七类静态资产子目录与 assets/ 下的同名资产 md 对应，relay/ 存放接力帧。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
 
-图片/视频 JSON 与目标图/视频同名、放在对应目录，只保留接口原生请求字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的 reference-images/ 类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP01-S01.mp4、EP01-S01-F/L/K.png 仅为通用示例，L 只在生成后存在。响应保存同基名.response.json。
+图片/视频 JSON 与目标图/视频同名、放在对应目录，只保留接口原生请求字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的 reference-images/ 类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP001-S001.mp4、EP001-S001-F/L/K.png 仅为通用示例，编号沿用剧本场景标题，L 只在生成后存在。响应保存同基名.response.json。
 
 唯一通用执行器 scripts/ark_film_generate.py 可复制到项目 scripts/，原样传递编辑后的完整 JSON 给 Ark CLI，不静默丢字段。默认只做离线校验和预览；实际图片或视频 API 调用必须先取得用户对该次生成的明确确认，并加 --confirm。提示词编写授权不等于媒体生成授权。不得为技能验证提交生成任务。
 
@@ -23,11 +29,10 @@ Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索�
 
 ## 工作模式与规则优先级
 
-按请求进入编剧/返修、导演分镜、图片提示词/JSON、视频提示词/JSON模式，分别读取 references/screenplay.md、storyboard.md、seedream-character-image-guide.md、generation.md；生成后读取 references/media-review.md 核验实际媒体；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
+按请求进入编剧/返修、导演分镜、图片提示词/JSON、视频提示词/JSON模式，分别读取 references/screenplay.md、storyboard.md、seedream-character-image-guide.md、generation.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
 
 提示词先以缓存的 references/official/文档为准。Seedream 按 image-generation-api.md 的模型参数、输入限制和提示词长度要求；Seedance 按 create-video-generation-task-api.md、seedance-2-5.md 和 seedance-2-5-prompt-guide.md 的任务类型、素材 role、时长、比例、音频和提示词规则。编写 Seedance 视频提示词时，按需使用已缓存的官方 Seedance 提示词优化指南；不自动联网更新。优化建议不是 API 规范，须核对它仍匹配真实参考素材、剧情、人物连续性、项目音频约束及当前模型 schema。不得把提示词建议、工作流备注或本地路径写成 API 字段。
 
 政策自查要定位具体文本/镜头/素材、说明依据和风险、提出最小修订并复查；只报告文本初筛结果和待人工/平台核验事项，不承诺合规审批、备案、许可或发布通过。实际图片或视频生成必须针对本次任务另获明确授权。
 
-
-
+正文标记只作用于剧情段落，标题与审校表除外。提示词和TTS移除标记，保留原句与语气。场次与多镜唯一编号、资产状态双向核对和时长同步见 references/screenplay.md、references/assets.md。
