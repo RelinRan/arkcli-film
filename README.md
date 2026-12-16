@@ -136,19 +136,22 @@ python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 project/
 ├── novel/
 ├── screenplay/
+├── settings/
+├── storyboard/
 ├── reference-images/
 │   ├── scenes/
 │   ├── machinery/
 │   ├── characters/
 │   ├── weapons/
+│   ├── items/
+│   ├── costumes/
 │   └── relay/
 ├── video/
 ├── creator-center/
 ├── evidence/
 ├── editing/
 ├── scripts/
-└── seedance/
-    └── final/
+└── tones/
 ```
 
 These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization.
@@ -173,7 +176,7 @@ Review screenplay text, dialogue, prompts, and planned media against the policy 
 
 ### Image generation and review
 
-Organize image assets under `reference-images/scenes/`, `machinery/`, `characters/`, and `weapons/`. Keep one editable native request JSON beside each intended image. The helper can preview a request offline or submit it to Ark after explicit confirmation. Review returned images against the screenplay and asset brief for identity, composition, continuity, and unintended details; record findings and revise the request JSON before an authorized regeneration.
+Organize image assets under `reference-images/scenes/`, `machinery/`, `characters/`, `weapons/`, `items/`, and `costumes/`; keep relay frames under `reference-images/relay/`. Store generated videos under `video/`. Keep one editable native request JSON beside each intended image or shot. The helper can preview a request offline or submit it to Ark after explicit confirmation. Review returned images against the screenplay and asset brief for identity, composition, continuity, and unintended details; record findings and revise the request JSON before an authorized regeneration.
 
 ### Video generation and review
 

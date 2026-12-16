@@ -1,7 +1,7 @@
 # 项目与创作者中心交付
 
-路径和 EP 编号仅为通用示例；项目 AGENTS.md 或用户给出的现行规范优先。例如当前 C 系列项目按其规范使用 C01-S01、输出到 seedance/final/，不得套用 EP 示例。
-新项目目录建议为 novel/、screenplay/、reference-images/、video/、creator-center/、evidence/、editing/、scripts/；图片资产位于项目根目录下的 reference-images/{scenes,machinery,characters,weapons,relay}/。
+路径和 EP 编号仅为通用示例；项目 AGENTS.md 或用户给出的现行规范优先，不得把通用示例路径套用于已有项目。
+新项目目录建议为 novel/、screenplay/、settings/、storyboard/、reference-images/{scenes,machinery,characters,weapons,items,costumes,relay}/、video/、creator-center/、evidence/、editing/、scripts/、tones/。
 
 creator-center/作品信息.md：名称≤20字，简介≤200字；输出时核字符数。
 

@@ -13,7 +13,7 @@ description: 编写、返修微短剧剧本并制作分镜、Seedream/Seedance �
 
 Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索日期为 2026-12-16；它们便于离线查阅，但不保证始终是最新版本。首次使用、CLI/schema 与快照不一致、模型或规则可能变化、以及政策发布前，按 references/generation.md 核验当前官方资料；无法联网时明确标注快照日期，不声称已确认当前规则。
 
-项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、reference-images/、video/、creator-center/、evidence/、editing/、scripts/；并在项目根目录下建立 reference-images/scenes、machinery、characters、weapons、relay。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
+项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、settings/、storyboard/、reference-images/{scenes,machinery,characters,weapons,items,costumes,relay}/、video/、creator-center/、evidence/、editing/、scripts/、tones/。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
 
 图片/视频 JSON 与目标图/视频同名、放在对应目录，只保留接口原生请求字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的 reference-images/ 类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP01-S01.mp4、EP01-S01-F/L/K.png 仅为通用示例，L 只在生成后存在。响应保存同基名.response.json。
 

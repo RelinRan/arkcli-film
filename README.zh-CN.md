@@ -136,19 +136,22 @@ python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 project/
 ├── novel/
 ├── screenplay/
+├── settings/
+├── storyboard/
 ├── reference-images/
 │   ├── scenes/
 │   ├── machinery/
 │   ├── characters/
 │   ├── weapons/
+│   ├── items/
+│   ├── costumes/
 │   └── relay/
 ├── video/
 ├── creator-center/
 ├── evidence/
 ├── editing/
 ├── scripts/
-└── seedance/
-    └── final/
+└── tones/
 ```
 
 这些是新项目的英文默认目录。处理现有项目时遵循其说明和当前素材位置；未经授权不要迁移已有素材。
@@ -173,7 +176,7 @@ project/
 
 ### 生图与图片审查
 
-图片素材按 `reference-images/scenes/`、`machinery/`、`characters/` 和 `weapons/` 管理。每张目标图片旁保存一份可编辑的原生请求 JSON。辅助脚本可离线预览，也可在获得本次明确确认后提交 Ark。生成后对照剧本和素材设定检查人物身份、构图、连续性及无关细节，记录问题；如需重生成，先修改请求 JSON，并再次取得本次生成授权。
+图片素材按 `reference-images/scenes/`、`machinery/`、`characters/`、`weapons/`、`items/` 和 `costumes/` 管理；接力帧放在 `reference-images/relay/`，生成视频放在 `video/`。每张目标图片或每个分镜旁保存一份可编辑的原生请求 JSON。辅助脚本可离线预览，也可在获得本次明确确认后提交 Ark。生成后对照剧本和素材设定检查人物身份、构图、连续性及无关细节，记录问题；如需重生成，先修改请求 JSON，并再次取得本次生成授权。
 
 ### 生视频与视频审查
 

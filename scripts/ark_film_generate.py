@@ -160,7 +160,7 @@ def main():
             tail=first_value(current,"last_frame_url")
             if not video: raise RuntimeError("Task succeeded but no video_url was returned.")
             if not tail: raise RuntimeError("Task succeeded but return_last_frame was requested and no last_frame_url was returned.")
-            video_dir=(project/"seedance"/"final" if a.project_root else f.parent)
+            video_dir=(project/"video" if a.project_root else f.parent)
             dest=video_dir/(f.stem+".mp4")
             download(video,dest);saved.append(str(dest))
             if tail:

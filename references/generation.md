@@ -15,6 +15,6 @@ JSON 是目标接口的原生请求 body，只放官方文档和当前 model sup
 成功回传与本地输出下载可能是不同步骤。以 Ark 返回实际结果为准；PNG/JPG、视频和return-last-frame下载须按媒体类型核验并保存到规定目录。失败不伪称已生成。
 
 
-> `--project-root` 指向本工作区时，成片按项目规则写入 `seedance/final/`；这是本地输出路径，不是 API JSON 字段。其他项目按其 AGENTS.md 和用户指定路径执行。
+> `--project-root` 指向项目根目录时，成片写入 `video/`；这是本地输出路径，不是 API JSON 字段。其他项目按其 AGENTS.md 和用户指定路径执行。
 
 
