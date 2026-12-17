@@ -18,7 +18,7 @@
 
 ## 目录与参考图
 
-`参考图/` 的子目录为 character/、costume/、scene/、props/、weapons/、machines/、animals/、relay/，与七类静态参考图资产 md 对应。已有项目若使用 `reference-images/` 等目录名，遵循项目规范，不擅自迁移。relay/ 只存放接力帧，没有对应 md；actions、effects、sound 只有文字描述，没有参考图子目录。资产的参考图及其请求 JSON 放在对应子目录，JSON 与图片同基名。
+`reference/` 的子目录为 character/、costume/、scene/、props/、weapons/、machines/、animals/、relay/，与七类静态参考图资产 md 对应。已有项目若使用 `参考图/`、`reference-images/` 等目录名，遵循项目规范，不擅自迁移。relay/ 只存放接力帧，没有对应 md；actions、effects、sound 只有文字描述，没有参考图子目录。资产的参考图及其请求 JSON 放在对应子目录，JSON 与图片同基名。
 
 | 文件 | 内容 | 参考图子目录 |
 |---|---|---|

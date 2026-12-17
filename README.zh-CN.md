@@ -142,7 +142,7 @@ project/
 ├── settings/
 ├── storyboard/
 ├── assets/
-├── 参考图/
+├── reference/
 │   ├── character/
 │   ├── costume/
 │   ├── scene/
@@ -152,7 +152,10 @@ project/
 │   ├── animals/
 │   └── relay/
 ├── video/
-├── creator-center/
+├── publish/
+│   ├── info.md
+│   ├── hong-guo-cover.png
+│   └── dou-yin-cover.png
 ├── evidence/
 ├── editing/
 ├── scripts/
@@ -207,12 +210,12 @@ project/
 - **文件编码**：项目 Markdown（尤其 `assets/*.md`）统一使用 UTF-8 无 BOM；写入后严格按 UTF-8 回读并核对中文。发现字面问号或乱码时先找权威原稿/备份，不能靠重新编码恢复已被 `?` 替换的文字。详见 [references/assets.md](references/assets.md)。
 - 文件写入可先把完整 Markdown 保存为 UTF-8 源文件，再运行 `python scripts/write_utf8_markdown.py 源文件.md assets/character.md`；该工具会拦截无效编码、BOM、替换字符和疑似问号乱码。
 - **与剧本同步**：条目的出场场次与剧本场景标题的编号对应。剧本新增了人物、道具或场次，或者资产的外观、状态发生变化时，同一次改动内同步另一处；交付前做双向核对。
-- **参考图**：`参考图/` 的子目录与同名资产 md 对应，参考图及其请求 JSON 放在对应子目录；`relay/` 只存放接力帧。
+- **参考图**：`reference/` 的子目录与同名资产 md 对应，参考图及其请求 JSON 放在对应子目录；`relay/` 只存放接力帧。
 - **音乐**：Seedance 生成的视频不加入主题音乐和 BGM。配乐不写入提示词和请求 JSON，只可作为后期建议记录在 `sound.md` 的单独小节中。
 
 详见 [references/assets.md](references/assets.md)。
 
-分镜保存在 `storyboard/`，每个拆分镜采用 `EP001-S001-001.md` 命名；图片提示词 Markdown 与图片同名，放在 `参考图/` 对应子目录。每份图片/视频 Markdown 的提示词始终保留一份当前版本，用户修改时原位更新；每次实际生成使用一张独立表格，完整记录 Ark 请求、Ark 响应、request hash、task ID 和状态；同一异步任务轮询时更新其表格。多行 JSON 用 HTML 表格保存，避免竖线和换行破坏记录表。Ark 请求/响应/状态不另存同基名 `.response.json` 或 `.execution.json`；视频请求 JSON 与分镜 Markdown 分目录时通过 `--record-md` 指定对应分镜文档。视频任务恢复用 `--resume-task <task-id> --confirm`；已记录响应的生图文件恢复用 `--resume-record <record-id> --confirm`。相同 request hash 已完成时会拒绝重复提交；确需再次生成时显式加 `--regenerate`。具体字段以当前模型 schema 为准。视频文件按分镜编号保存在 `video/`。接力图采用 `EP001-S001-F/L/K.png`，拆镜时在场次后加入镜号。
+分镜保存在 `storyboard/`，每个拆分镜采用 `EP001-S001-001.md` 命名；图片提示词 Markdown 与图片同名，放在 `reference/` 对应子目录。每份图片/视频 Markdown 的提示词始终保留一份当前版本，用户修改时原位更新；每次实际生成使用一张独立表格，完整记录 Ark 请求、Ark 响应、request hash、task ID 和状态；同一异步任务轮询时更新其表格。多行 JSON 用 HTML 表格保存，避免竖线和换行破坏记录表。Ark 请求/响应/状态不另存同基名 `.response.json` 或 `.execution.json`；视频请求 JSON 与分镜 Markdown 分目录时通过 `--record-md` 指定对应分镜文档。视频任务恢复用 `--resume-task <task-id> --confirm`；已记录响应的生图文件恢复用 `--resume-record <record-id> --confirm`。相同 request hash 已完成时会拒绝重复提交；确需再次生成时显式加 `--regenerate`。具体字段以当前模型 schema 为准。视频文件按分镜编号保存在 `video/`。接力图采用 `EP001-S001-F/L/K.png`，拆镜时在场次后加入镜号。
 ### 导演与分镜
 
 把剧本节拍拆解为可直接用于生成的分镜计划，每镜都服务于一个剧情节拍或必要的空间信息。
@@ -256,7 +259,7 @@ project/
 
 ### 生图与图片审查
 
-图片素材按类别存放在 `参考图/` 下的 `character/`、`costume/`、`scene/`、`props/`、`weapons/`、`machines/` 和 `animals/`，与 `assets/` 下的同名资产 md 对应；接力帧放在 `参考图/relay/`。
+图片素材按类别存放在 `reference/` 下的 `character/`、`costume/`、`scene/`、`props/`、`weapons/`、`machines/` 和 `animals/`，与 `assets/` 下的同名资产 md 对应；接力帧放在 `reference/relay/`。
 
 - 每张目标图片旁保存一份可编辑的原生请求 JSON。
 - 辅助脚本可离线预览请求，也可在获得本次明确确认后提交 Ark。失败时不自动重试，以免重复计费。
@@ -281,8 +284,8 @@ project/
 
 为平台创作者中心准备作品信息和封面时：
 
-- `creator-center/作品信息.md` 保存作品信息：名称不超过 20 字，简介不超过 200 字，输出时核对字符数。
-- 封面：红果要求宽高比 7:10、最低 350×500；抖音要求宽高比 2:3、最低 480×720。两者文件都不超过 5MB，支持 JPG/JPEG 和 PNG，红果另支持 BMP。
+- `publish/info.md` 保存作品信息：名称不超过 20 字，简介不超过 200 字，输出时核对字符数。
+- 封面与 info.md 同放 `publish/`：红果为 `publish/hong-guo-cover.png`，要求宽高比 7:10、最低 350×500；抖音为 `publish/dou-yin-cover.png`，要求宽高比 2:3、最低 480×720。两者文件都不超过 5MB，支持 JPG/JPEG 和 PNG，红果另支持 BMP。
 - 逐项核对实际分辨率、比例、格式和文件大小，不把“接近比例”当作符合规格。封面文案和画面同样做政策与版权风险初筛。
 
 详见 [references/deliverables.md](references/deliverables.md)。

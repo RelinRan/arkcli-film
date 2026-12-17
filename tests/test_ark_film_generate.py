@@ -191,6 +191,34 @@ class MarkdownLedgerTests(unittest.TestCase):
             self.assertNotIn("error", result)
             self.assertEqual(result["saved_files"], ["shot.mp4"])
 
+    def test_relay_frame_uses_reference_dir_with_legacy_fallback(self):
+        request_path = Path(self.temp.name) / "shot.json"
+        entry = {"return_last_frame": True}
+        task_data = {"video_url": "https://example.invalid/v.mp4", "last_frame_url": "https://example.invalid/last.jpg"}
+        written = {}
+
+        def fake_download(url, dest):
+            written[url] = dest
+            Path(dest).parent.mkdir(parents=True, exist_ok=True)
+            if Path(dest).suffix == ".jpg":
+                from PIL import Image
+                Image.new("RGB", (4, 4)).save(dest, format="JPEG")
+            else:
+                Path(dest).write_bytes(b"media")
+
+        roots = ("reference", "参考图", "reference-images")
+        for existing, expected in ((("reference",), "reference"), (("参考图",), "参考图"),
+                                   (("reference-images",), "reference-images"), (("参考图", "reference"), "reference")):
+            for name in roots:
+                film.shutil.rmtree(Path(self.temp.name, name), ignore_errors=True)
+            for name in existing:
+                Path(self.temp.name, name).mkdir()
+            written.clear()
+            with mock.patch.object(film, "download", side_effect=fake_download):
+                film.download_video_result(entry, task_data, Path(self.temp.name), request_path, "video")
+            self.assertEqual(Path(written[task_data["last_frame_url"]]).parent, Path(self.temp.name) / expected / "relay")
+            self.assertEqual(Path(written[task_data["video_url"]]), Path(self.temp.name) / "shot.mp4")
+
     def test_utf8_markdown_writer_rejects_suspicious_source_and_writes_clean_source(self):
         helper = SCRIPT.with_name("write_utf8_markdown.py")
         source = Path(self.temp.name) / "source.md"

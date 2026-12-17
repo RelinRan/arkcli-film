@@ -453,9 +453,11 @@ def download_video_result(entry, task_data, project, request_path, kind):
     saved.append(str(dest))
     entry["saved_files"] = list(saved)
     if entry.get("return_last_frame") and tail_url:
-        reference_root = project / "参考图"
-        if not reference_root.exists() and (project / "reference-images").exists():
-            reference_root = project / "reference-images"
+        reference_root = project / "reference"
+        for legacy in ("参考图", "reference-images"):
+            if not reference_root.exists() and (project / legacy).exists():
+                reference_root = project / legacy
+                break
         relay = reference_root / "relay"
         jpg = relay / (request_path.stem + "-L-source.jpg")
         download(tail_url, jpg)
