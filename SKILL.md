@@ -13,11 +13,11 @@ description: 开发、编辑和返修微短剧剧本，设计导演方案与分�
 
 剧本正文的剧情段落以固定标记开头，便于检索和修改：场景标题写明场次编号、内外景、地点、时间（`## EP001-S001 外景·学校门口·清晨`，不加标记）；`[AET]` 动作与环境；`[CDE]` 人物对白，单独成行，人物名后接台词；`[TAC]` 语气或动作提示，确有必要时单独成行、放在所提示对白的上一行，如 `[TAC]（低声）`；`[TSC]` 转场提示，需要时再写。只用这四种标记。
 
-剧情中出现的角色、服装、场景、道具、武器、机械、动物、动作、特效、声音记录在项目文件夹 assets/ 下的 character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md。资产文字按 Seedream/Seedance 提示词的写法描述，每个条目标注出场的集数和场次。资产与正文互相依存：任何一处修改，都要在同一次改动内同步另一处，交付前做双向核对。Seedance 生成视频不加入主题音乐和 BGM，配乐不写入提示词和请求 JSON，只可作为后期建议记录。详见 references/assets.md。
+剧情中出现的角色、服装、场景、道具、武器、机械、动物、动作、特效、声音记录在项目文件夹 assets/ 下的 character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md。按文件确定规格、属性与提示词描述：character.md、weapons.md、machines.md、scene.md 分别按 Ark CLI Seedream 的角色、武器、机械、场景用途编写；props.md、costume.md、animals.md 分别按 Ark CLI Seedance 的道具、服装、动物用途编写；actions.md 按 Seedance 动作与打斗用途编写，sound.md 按声音用途、effects.md 按特效用途编写。每条必填规格、属性和对应模型的专用提示词描述，标注用途及出场的集数和场次；兼有图片和视频用途时补齐另一模型描述。上述分类是本 skill 的资产组织规则，具体字段见 references/assets.md，不是新增 API 参数。资产与正文互相依存：任何一处修改，都要在同一次改动内同步另一处，交付前做双向核对。Seedance 生成视频不加入主题音乐和 BGM，配乐不写入提示词和请求 JSON，只可作为后期建议记录。详见 references/assets.md。
 
 所有项目 Markdown（尤其 assets/*.md）统一以 UTF-8 无 BOM 写入；写完严格按 UTF-8 回读并校对中文。优先先写 UTF-8 源文件，再用 scripts/write_utf8_markdown.py 校验并落盘；禁止使用系统默认代码页或有损终端管道。若发现字面问号替代或乱码，先找版本历史/备份/权威原稿；问号替代无法逆向恢复，禁止凭猜测覆盖。详见 references/assets.md。
 
-分镜详见 references/storyboard.md。每次写角色图片提示词，先读 references/seedream-character-image-guide.md；图片和视频提示词完成后按 references/policy.md 自检，并在交付前修正不符合项。
+分镜详见 references/storyboard.md。分镜 Markdown 凡涉及 assets/ 任一资产 md，均须承接对应资产的规格、属性、适用状态与专用提示词描述，并按实际图片/视频用途遵循 Ark CLI Seedream/Seedance 规则；每镜写出本镜可见/可听的具体描述和资产来源，不能只列名称、ID 或链接。图片提示词保持 Seedream 外观与构图要求，视频提示词在同一资产基准上补全 Seedance 动作、空间、时间、摄影及声音要求；缺项先补资产并同步分镜。每次写角色图片提示词，先读 references/seedream-character-image-guide.md；图片和视频提示词完成后按 references/policy.md 自检，并在交付前修正不符合项。
 
 Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索日期为 2026-12-16；它们便于离线查阅，但不保证始终是最新版本。首次使用、CLI/schema 与快照不一致、模型或规则可能变化、以及政策发布前，按 references/generation.md 核验当前官方资料；无法联网时明确标注快照日期，不声称已确认当前规则。
 

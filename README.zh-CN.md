@@ -208,7 +208,8 @@ project/
 | `effects.md` | 火花、烟雾、破碎效果等；实拍或后期制作 |
 | `sound.md` | 雨声、爆炸声等环境声音与动作声 |
 
-- **条目**：每个资产一个条目，包含类别与状态、出场场次、描述、变化与备注。按用途分别填写 `Seedream参考图描述` 和 `Seedance视频描述`；需要对应生成的描述必须详细、可直接用于提示词，并符合当期平台规则与政策要求。分镜取用本镜可见特征与适用状态。
+- **分类规范**：`character.md`、`weapons.md`、`machines.md`、`scene.md` 分别按 Ark CLI Seedream 的角色、武器、机械、场景用途编写规格、属性与 `Seedream参考图描述`；`props.md`、`costume.md`、`animals.md` 按 Seedance 的道具、服装、动物用途编写规格、属性与 `Seedance视频描述`；`actions.md` 覆盖 Seedance 动作与打斗，`sound.md` 覆盖声音，`effects.md` 覆盖特效。具体字段见 [资产分类规则](references/assets.md#按文件确定模型与描述要求)。这些是本 skill 的 Markdown 编写约定。
+- **条目**：每个资产一个条目，包含用途、类别与状态、出场场次、规格、属性、对应模型的专用提示词描述、变化与备注。主要模型描述必填；兼有图片和视频用途时补齐另一模型描述。描述必须详细、可直接用于提示词，并符合当期平台规则与政策要求。分镜取用本镜可见特征与适用状态。
 - **文件编码**：项目 Markdown（尤其 `assets/*.md`）统一使用 UTF-8 无 BOM；写入后严格按 UTF-8 回读并核对中文。发现字面问号或乱码时先找权威原稿/备份，不能靠重新编码恢复已被 `?` 替换的文字。详见 [references/assets.md](references/assets.md)。
 - 文件写入可先把完整 Markdown 保存为 UTF-8 源文件，再运行 `python scripts/write_utf8_markdown.py 源文件.md assets/character.md`；该工具会拦截无效编码、BOM、替换字符和疑似问号乱码。
 - **与剧本同步**：条目的出场场次与剧本场景标题的编号对应。剧本新增了人物、道具或场次，或者资产的外观、状态发生变化时，同一次改动内同步另一处；交付前做双向核对。
@@ -219,6 +220,8 @@ project/
 
 分镜保存在 `storyboard/`，每个拆分镜采用 `EP001-S001-001.md` 命名；图片提示词 Markdown 与图片同名，放在 `reference/` 对应子目录。每份图片/视频 Markdown 的提示词始终保留一份当前版本，用户修改时原位更新；每次实际生成使用一张独立表格，完整记录 Ark 请求、Ark 响应、request hash、task ID 和状态；同一异步任务轮询时更新其表格。多行 JSON 用 HTML 表格保存，避免竖线和换行破坏记录表。Ark 请求/响应/状态不另存同基名 `.response.json` 或 `.execution.json`；视频请求 JSON 与分镜 Markdown 分目录时通过 `--record-md` 指定对应分镜文档。视频任务恢复用 `--resume-task <task-id> --confirm`；已记录响应的生图文件恢复用 `--resume-record <record-id> --confirm`。相同 request hash 已完成时会拒绝重复提交；确需再次生成时显式加 `--regenerate`。具体字段以当前模型 schema 为准。视频文件按分镜编号保存在 `video/`。接力图采用 `EP001-S001-F/L/K.png`，拆镜时在场次后加入镜号。
 ### 导演与分镜
+
+分镜 Markdown 中凡涉及 `assets/*.md`，镜头设计和提示词均须承接对应资产的规格、属性、适用状态与专用描述，并按图片/视频用途遵循 Ark CLI Seedream/Seedance 规则。每镜记录资产来源及本镜具体描述，不能只写名称、ID 或链接；缺项先补资产，再同步分镜。详见 [分镜中的资产描述](references/storyboard.md#分镜中的资产描述)。
 
 把剧本节拍拆解为可直接用于生成的分镜计划，每镜都服务于一个剧情节拍或必要的空间信息。
 

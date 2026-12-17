@@ -206,7 +206,8 @@ After the screenplay is complete and its story facts are locked, the director do
 | `effects.md` | Sparks, smoke, breakage; practical or post-production |
 | `sound.md` | Ambient and action sounds such as rain or explosions |
 
-- **Entries**: each asset has one entry with its category and state, the scenes it appears in, a description, and a note on changes. Keep the Seedream reference-image description separate from the Seedance video description; make each detailed enough for its intended generation and cover only what a camera can record or a microphone can capture. Storyboards reuse the visible features and state applicable to the current shot.
+- **Category rules**: `character.md`, `weapons.md`, `machines.md`, and `scene.md` use Ark CLI Seedream specifications, attributes, and reference-image descriptions for characters, weapons, machines, and scenes. `props.md`, `costume.md`, and `animals.md` use Seedance specifications, attributes, and video descriptions for props, costumes, and animals. `actions.md` covers Seedance action and combat, `sound.md` covers sound, and `effects.md` covers effects. These are this skill's Markdown authoring conventions; see the [per-file requirements](references/assets.md#按文件确定模型与描述要求).
+- **Entries**: each asset has one entry with its purpose, category and state, scene appearances, specifications, attributes, primary model's prompt description, and change notes. The primary description is required; add the other model's description when both image and video uses apply. Keep the Seedream reference-image description separate from the Seedance video description and make each detailed enough for its intended generation. Storyboards reuse the visible features and state applicable to the current shot.
 - **File encoding**: project Markdown, especially `assets/*.md`, uses UTF-8 without a BOM. Read each write back as strict UTF-8 and check the Chinese text. If literal question marks or garbled text appear, recover from an authoritative source or backup; re-encoding cannot restore text already replaced with `?`. See [references/assets.md](references/assets.md).
 - For file-based authoring, stage the complete document in a UTF-8 source file and write it with `python scripts/write_utf8_markdown.py source.md assets/character.md`. The helper rejects invalid UTF-8, a BOM, replacement characters, and suspicious runs of question marks unless explicitly overridden.
 - **Sync with the screenplay**: an entry's scene list matches the scene numbers in the screenplay's scene headings. When the screenplay adds a character, prop, or scene, or when an asset's appearance or state changes, the other side is updated in the same edit, and a two-way check is run before delivery.
@@ -216,6 +217,8 @@ After the screenplay is complete and its story facts are locked, the director do
 See [references/assets.md](references/assets.md) (Chinese).
 
 ### Directing and storyboards
+
+Whenever storyboard Markdown uses an asset from `assets/*.md`, its shot design and prompts must carry that asset's specifications, attributes, applicable state, and dedicated prompt description, following Ark CLI Seedream or Seedance rules for the actual image or video task. Each shot records the source and concrete description; a name, ID, or link alone is insufficient. Complete missing asset information before updating dependent shots. See [asset descriptions in storyboards](references/storyboard.md#分镜中的资产描述).
 
 Turn screenplay beats into a shot plan that can be used directly for generation. Every shot serves a dramatic beat or delivers necessary spatial information.
 
