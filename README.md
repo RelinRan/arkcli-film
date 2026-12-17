@@ -257,8 +257,7 @@ Images are organized by category under `参考图/`: `character/`, `costume/`, `
 - One editable native request JSON is stored beside each intended image.
 - The helper can preview a request offline or submit it to Ark once that specific generation is confirmed. Failed requests are not retried automatically, to avoid duplicate charges.
 - Returned images are checked against the screenplay, storyboard, and asset entries: whether identity, costume, and prop ownership are correct, whether the composition fits the shot's purpose, and whether there are malformed limbs, structural defects, unrelated objects, or garbled text.
-- Findings are recorded with their location and cause. Only the affected fields in the request JSON are changed, and earlier responses are kept. The new generation needs its own confirmation.
-- The response is saved as `<base name>.response.json` for traceability.
+- Record findings, causes, and the actual Ark response in the corresponding Markdown. Change only affected request JSON fields, and obtain confirmation for each new generation. The Markdown request/response tables are the traceability record; no sibling `<base name>.response.json` is written.
 
 ### Video generation and review
 
@@ -268,7 +267,7 @@ One editable native request JSON is stored for each storyboard shot under `video
 - Select fields such as `generate_audio` and `return_last_frame` according to each shot's audio and handoff needs. Set them only when the current schema supports them and the shot requires them; they are not mandatory for every shot.
 - After submission, the recorded task ID is polled until the task reaches a final state. If a request times out or its status is unknown, the task is queried instead of resubmitted, and failed tasks are not retried automatically, to avoid duplicate charges.
 - Returned video is checked against the shot plan: event order, camera movement, character facing and lip movement, dialogue ownership and pronunciation, continuity of actions and props, scene lighting, and visual defects. A missing relay frame, one that cannot be decoded, or one that does not match the next shot's handoff state is marked as not passed.
-- The response is saved as `<base name>.response.json`, with the full CLI output, exit code, request hash, and time, for traceability.
+- Record the returned task ID, status, media URL, or error fields in the storyboard Markdown response table. The runner keeps a separate execution-state file for safe asynchronous polling, but does not write a sibling `<base name>.response.json`.
 
 ### Post-production and final delivery
 

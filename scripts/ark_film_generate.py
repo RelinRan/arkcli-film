@@ -88,7 +88,6 @@ def main():
     env=os.environ.copy()
     env.update(ARKCLI_NO_UPDATE_NOTIFIER="1",ARKCLI_CALLER_TYPE="ai_agent",
                ARKCLI_CALLER_NAME="codex",ARKCLI_SKILL_NAME="arkcli-film")
-    outpath=f.with_name(f.stem+".response.json")
     statepath=f.with_name(f.stem+".execution.json")
     if statepath.exists():
         try:
@@ -102,7 +101,7 @@ def main():
         if prior_digest == digest:
             ap.error("Request JSON is unchanged from its prior attempt. Edit the JSON before submitting a new generation.")
         archive_tag=(prior_digest or "unknown")[:12]
-        for prior_file in (statepath,outpath):
+        for prior_file in (statepath,):
             if prior_file.exists():
                 archived=prior_file.with_name(prior_file.stem+".attempt-"+archive_tag+prior_file.suffix)
                 if archived.exists():
@@ -132,7 +131,6 @@ def main():
             response["task_id"]=task_id
             state.update(task_id=task_id,status="submitted")
             statepath.write_text(json.dumps(state),encoding="utf-8")
-            outpath.write_text(json.dumps(response,ensure_ascii=False,indent=2),encoding="utf-8")
             deadline=time.monotonic()+1800
             current=None
             while time.monotonic()<deadline:
@@ -184,8 +182,7 @@ def main():
         statepath.write_text(json.dumps(state),encoding="utf-8")
     except Exception as e:
         response["error"]=str(e);response["exit_code"]=1
-    outpath.write_text(json.dumps(response,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
-    print(f"response_record={outpath}")
+    print("response_for_markdown="+json.dumps(response,ensure_ascii=False,separators=(",",":")))
     for item in response.get("saved_files",[]): print(f"saved={item}")
     if response.get("error"): print(response["error"],file=sys.stderr)
     return int(response.get("exit_code",1))
