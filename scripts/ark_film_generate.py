@@ -76,16 +76,13 @@ def main():
     except Exception as e: ap.error(f"cannot read valid UTF-8 JSON: {e}")
     if not isinstance(body,dict) or not body: ap.error("request must be a non-empty JSON object")
     if not isinstance(body.get("model"),str) or not body["model"].strip(): ap.error("request must contain exact callable model ID")
-    if a.kind=="video":
-        for key in ("generate_audio","return_last_frame"):
-            if body.get(key) is not True: ap.error(f"video request requires {key}=true")
     action=CREATE[a.kind];digest=hashlib.sha256(raw).hexdigest()
     print(f"kind={a.kind} action={action} model={body['model']}")
     print(f"request={f} sha256={digest}")
     if not a.confirm:
         print("OFFLINE PREVIEW ONLY; no Ark CLI/API call or output download made.")
         return 0
-    if a.kind=="video" and importlib.util.find_spec("PIL") is None:
+    if a.kind=="video" and body.get("return_last_frame") is True and importlib.util.find_spec("PIL") is None:
         ap.error("Pillow is required to save the returned JPEG tail frame as a real PNG; install it before submitting.")
     if shutil.which("arkcli") is None: ap.error("arkcli was not found on PATH")
     env=os.environ.copy()
@@ -159,12 +156,16 @@ def main():
             video=first_value(current,"video_url")
             tail=first_value(current,"last_frame_url")
             if not video: raise RuntimeError("Task succeeded but no video_url was returned.")
-            if not tail: raise RuntimeError("Task succeeded but return_last_frame was requested and no last_frame_url was returned.")
+            if body.get("return_last_frame") is True and not tail:
+                raise RuntimeError("Task succeeded but return_last_frame was requested and no last_frame_url was returned.")
             video_dir=(project/"video" if a.project_root else f.parent)
             dest=video_dir/(f.stem+".mp4")
             download(video,dest);saved.append(str(dest))
-            if tail:
-                relay=project/"reference-images"/"relay"
+            if tail and body.get("return_last_frame") is True:
+                reference_root=project/"参考图"
+                if not reference_root.exists() and (project/"reference-images").exists():
+                    reference_root=project/"reference-images"
+                relay=reference_root/"relay"
                 jpg=relay/(f.stem+"-L-source.jpg")
                 download(tail,jpg)
                 try:

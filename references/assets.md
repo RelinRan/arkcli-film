@@ -2,9 +2,17 @@
 
 资产是剧情里会出现在画面或声音里、且需要跨场次保持一致的东西。资产的文字描述全部保存在项目文件夹的 `assets/` 下，每类一个 Markdown 文件：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md。资产描述在编剧阶段就按 Seedream / Seedance 提示词的写法落定，后续分镜和提示词直接调用，不在分镜阶段重新设计外观。
 
+## 角色固定样音
+
+每个角色的声音身份也是连续性资产。项目 `$项目文件/tones/` 下为每个角色保存一段经确认的固定样音，例如 `tones/林云舟.mp3`；首次建角时依据角色属性，用 TTS/语音模型按固定 `speaker_id` 生成。全片所有镜头复用该角色同一文件，不按镜头重新生成。记录角色、固定 `speaker_id`、样音文件、版本和确认状态；只有用户确认换音色后才更新基准。`tones/` 中的本地文件和 speaker 记录是项目资产，不得伪装成 Ark API 参数；仅在当期模型 schema 支持时才按其格式提供音频参考。
+
+## tones.md 台账
+
+每个项目在 `tones/tones.md` 维护固定音色映射，表头为 `character | speaker_id | voice_spec | tone_path`。新建台账时复制 [角色音色台账模板](templates/tones.md)。`character` 为项目角色名，`speaker_id` 为创建样音时固定使用的 TTS/语音 speaker（若来源不是 TTS 则写明来源，不捏造 ID），`voice_spec` 为提示词中逐字复用的稳定音色描述，`tone_path` 为项目相对路径，例如 `tones/林云舟.mp3`。每行关联已确认文件；文件、speaker 与表格不一致时先修正台账，不提交生成。Seedance 请求若引用音频，需把音频作为 schema 支持的 `reference_audio` 内容项传入，不能把本地路径或 `speaker_id` 冒充 API 字段。
+
 ## 目录与参考图
 
-`reference-images/` 的子目录为 character/、costume/、scene/、props/、weapons/、machines/、animals/、relay/，与七类静态参考图资产 md 对应。relay/ 只存放接力帧，没有对应 md；actions、effects、sound 只有文字描述，没有参考图子目录。资产的参考图及其请求 JSON 放在对应子目录，JSON 与图片同基名。
+`参考图/` 的子目录为 character/、costume/、scene/、props/、weapons/、machines/、animals/、relay/，与七类静态参考图资产 md 对应。已有项目若使用 `reference-images/` 等目录名，遵循项目规范，不擅自迁移。relay/ 只存放接力帧，没有对应 md；actions、effects、sound 只有文字描述，没有参考图子目录。资产的参考图及其请求 JSON 放在对应子目录，JSON 与图片同基名。
 
 | 文件 | 内容 | 参考图子目录 |
 |---|---|---|

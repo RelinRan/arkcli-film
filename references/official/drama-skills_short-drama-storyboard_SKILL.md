@@ -17,7 +17,7 @@ license: MIT
 ## 模式选择（正式项目 vs 轻量起草）
 
 - **轻量 / 草稿模式**：用户仅要求快速试拆单场分镜、构思调度、起草首尾帧提示词，或顺手衔接单场视频提示词（无完整短剧项目目录）时，直接输出清晰易读的镜头表（镜号、景别/机位、运镜、画面起止、声音）与可直接复制的首尾帧提示词，**不强制套用完整项目全部机读字段与 `REF-`/`PLAN-` 槽位语法**。
-- **正式项目模式**：仅当需要落盘完整项目 `剧集/<EP>/分镜.md`、接入创作台（Dashboard）、跑跨文档自动校验或衔接内置批量生产时，才完整遵循 [分镜文档格式规范](references/format-spec.md)（含 `SHOT-...` 标题、脚本必需字段、出场设定与参考图槽位语法）。
+- **正式项目模式**：仅当需要落盘完整项目 `剧集/<EP>/分镜.md`、接入创作台（Dashboard）、跑跨文档自动校验或衔接内置批量生产时，才完整遵循 [分镜文档格式规范](../skills/short-drama-storyboard/references/format-spec.md)（含 `SHOT-...` 标题、脚本必需字段、出场设定与参考图槽位语法）。
 
 ## 入口与语言配置
 
@@ -28,16 +28,16 @@ license: MIT
 ## 工作流
 
 1. **排定戏剧落点与悬念时机**：顺场理清动作、对白、音效、画面文字与转折落点（若立项或剧本限定了“后半段 / 最后 N 秒首次露面”，按全集目标时长换算到具体秒数位置再排镜）。
-2. **逐镜写清起止、运镜与声音**：顺着 `起点 → 动作 → 终点` 交代人物站位、姿态与持物交接，单镜动作量贴合秒数（见 [镜头设计方法](references/shot-craft.md)）：
+2. **逐镜写清起止、运镜与声音**：顺着 `起点 → 动作 → 终点` 交代人物站位、姿态与持物交接，单镜动作量贴合秒数（见 [镜头设计方法](../skills/short-drama-storyboard/references/shot-craft.md)）：
    - `运镜`：运动镜头写清动法与起止落点（开场强钩子或高潮反转可用急推）；固定镜头直接写 `固定`，无需强凑不动理由。
    - `声音`：排镜时按台词与停顿估准秒数，文档「声音」行清爽写明对白/VO/OS、关键音效与留白即可，免写读秒算术账。
-3. **按需标注空间站位与轴线**：三人以上群戏、复杂空间换位或跨轴调度时，在场头写一段 `场景站位` 标尺；简单双人场直接在各镜起止点写清即可（见 [场面调度手册](references/blocking-playbooks.md)）。动作打斗戏拆法见 [打戏与动作分镜](references/fight-craft.md)。
-4. **编写首尾帧提示词**：`### 首帧提示词` 只定格镜头 `起点` 瞬间画面（带 `连戏锁` 的条目在生效范围内原字保留 `锁定词`），确需锁定收尾构图时另加 `### 尾帧提示词`。全集保持统一画风与同场主光方向，明确标出的闪回、梦境或主观镜头可按剧情意图切换质感或画风；同机位切景或微调表情动作时，允许基于已确认的上一镜首帧配合指令改图派生下一镜首帧（见 [首尾帧构图与写法](references/keyframe-craft.md)）。
-5. **核对关联字段并收束整集**：正式项目按 [分镜文档格式规范](references/format-spec.md) 补齐 `来源`、`出场设定`、`输入参考图` 及可选的 `画面文字` / `图片提示词项`。剧本每个场次均须有镜头覆盖（确需整场略过时在首个 `SHOT-...` 前注明 `- 未拍场次：`）；全集总时长与待拍板事项放在回复或文末独立 `## 整集汇总` 下。
+3. **按需标注空间站位与轴线**：三人以上群戏、复杂空间换位或跨轴调度时，在场头写一段 `场景站位` 标尺；简单双人场直接在各镜起止点写清即可（见 [场面调度手册](../skills/short-drama-storyboard/references/blocking-playbooks.md)）。动作打斗戏拆法见 [打戏与动作分镜](../skills/short-drama-storyboard/references/fight-craft.md)。
+4. **编写首尾帧提示词**：`### 首帧提示词` 只定格镜头 `起点` 瞬间画面（带 `连戏锁` 的条目在生效范围内原字保留 `锁定词`），确需锁定收尾构图时另加 `### 尾帧提示词`。全集保持统一画风与同场主光方向，明确标出的闪回、梦境或主观镜头可按剧情意图切换质感或画风；同机位切景或微调表情动作时，允许基于已确认的上一镜首帧配合指令改图派生下一镜首帧（见 [首尾帧构图与写法](../skills/short-drama-storyboard/references/keyframe-craft.md)）。
+5. **核对关联字段并收束整集**：正式项目按 [分镜文档格式规范](../skills/short-drama-storyboard/references/format-spec.md) 补齐 `来源`、`出场设定`、`输入参考图` 及可选的 `画面文字` / `图片提示词项`。剧本每个场次均须有镜头覆盖（确需整场略过时在首个 `SHOT-...` 前注明 `- 未拍场次：`）；全集总时长与待拍板事项放在回复或文末独立 `## 整集汇总` 下。
 
 ## 出场设定与参考图原则
 
-用户没有手工点名参考图，不等于选择文生视频。正式项目在首尾帧成稿后，对照正文**实际入画**内容核对关联字段（精确标点与完整语法见 [分镜文档格式规范](references/format-spec.md)）：
+用户没有手工点名参考图，不等于选择文生视频。正式项目在首尾帧成稿后，对照正文**实际入画**内容核对关联字段（精确标点与完整语法见 [分镜文档格式规范](../skills/short-drama-storyboard/references/format-spec.md)）：
 
 - **出场设定**：只列本镜画面实际可见的人物、造型、地点与道具，`控制：` 不超出本镜景别可见范围；入画人物身着独立建档的 `造型` 且服装入画可见时须一并列出。正文提及但未入画的条目列在 `画外`，尚未建档的连戏物件在汇总中请 `short-drama-assets` 技能补建。
 - **输入参考图**：先在用户输入、`剧集/<EP>/制作成果/` 与文档已指向的可见媒体中核对真实图片——已有真实图片绑定 `REF-...`，外部工具自挂图片预留 `PLAN-...`，需等实图到位标明 `待补参考图`，确认不垫参考图再写 `无（文生视频）` 或 `无`（只有真实 `REF-...` 可直接交由 `short-drama-produce` 技能图生投产）。
@@ -54,14 +54,14 @@ license: MIT
 
 ## 按需查阅
 
-- 完整项目文档的机读字段与标点语法：[分镜文档格式规范](references/format-spec.md)
-- 阶段边界与规则分级：[阶段规则](references/stage-contract.md)
-- 节拍拆镜、机位焦段、运镜、时长推算、首尾成对与重头戏构思比选：[镜头设计方法](references/shot-craft.md)
-- 竖屏多人纵深、按需站位块、正反打与画外视线例外：[场面调度手册](references/blocking-playbooks.md)
-- 多招回合与单招落定、受击借位与多人围攻调度：[打戏与动作分镜](references/fight-craft.md)
-- 首尾帧五步写法、同机位首帧派生、实景受光与漫剧专属词条：[首尾帧构图与写法](references/keyframe-craft.md)
-- 从剧本片段拆到英文首帧提示词与关联字段的端到端示范：[剧本到首帧完整示例](references/screenplay-to-keyframe-example.md)
+- 完整项目文档的机读字段与标点语法：[分镜文档格式规范](../skills/short-drama-storyboard/references/format-spec.md)
+- 阶段边界与规则分级：[阶段规则](../skills/short-drama-storyboard/references/stage-contract.md)
+- 节拍拆镜、机位焦段、运镜、时长推算、首尾成对与重头戏构思比选：[镜头设计方法](../skills/short-drama-storyboard/references/shot-craft.md)
+- 竖屏多人纵深、按需站位块、正反打与画外视线例外：[场面调度手册](../skills/short-drama-storyboard/references/blocking-playbooks.md)
+- 多招回合与单招落定、受击借位与多人围攻调度：[打戏与动作分镜](../skills/short-drama-storyboard/references/fight-craft.md)
+- 首尾帧五步写法、同机位首帧派生、实景受光与漫剧专属词条：[首尾帧构图与写法](../skills/short-drama-storyboard/references/keyframe-craft.md)
+- 从剧本片段拆到英文首帧提示词与关联字段的端到端示范：[剧本到首帧完整示例](../skills/short-drama-storyboard/references/screenplay-to-keyframe-example.md)
 
 ## 完成标准
 
-同轮同时修改《图片提示词.md》与《分镜.md》时当场同步引用，不另建场次核对表文件。需要跨文档结构与连戏自动校验时，如已安装 `short-drama` 技能可交由其按局部或整集模式核对；独立使用本技能时，对照 [分镜文档格式规范](references/format-spec.md) 与 [阶段规则](references/stage-contract.md) 人工自检即可。视频提示词、生成投产与独立连戏审查只在创作者点名时启动。
+同轮同时修改《图片提示词.md》与《分镜.md》时当场同步引用，不另建场次核对表文件。需要跨文档结构与连戏自动校验时，如已安装 `short-drama` 技能可交由其按局部或整集模式核对；独立使用本技能时，对照 [分镜文档格式规范](../skills/short-drama-storyboard/references/format-spec.md) 与 [阶段规则](../skills/short-drama-storyboard/references/stage-contract.md) 人工自检即可。视频提示词、生成投产与独立连戏审查只在创作者点名时启动。

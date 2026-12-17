@@ -1,6 +1,6 @@
 ---
 name: arkcli-film
-description: 编写、返修微短剧剧本，维护与剧本同步的资产描述（角色、服装、场景、道具、武器、机械、动物、动作、特效、声音），制作分镜、Seedream/Seedance 请求文件及 Ark CLI 生成流程；适用于短剧创作、政策自查和媒体制作项目。
+description: 开发、编辑和返修微短剧剧本，设计导演方案与分镜，维护同步资产，编写符合 Ark Seedream/Seedance 规格与内容政策的提示词并核验生成媒体，完成后期剪辑和成片交付；适用于短剧创作、政策自查和媒体制作项目。
 ---
 
 # Ark CLI Film
@@ -21,18 +21,18 @@ Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索�
 
 项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、settings/、storyboard/、assets/、参考图/{character,costume,scene,props,weapons,machines,animals,relay}/、video/、creator-center/、evidence/、editing/、scripts/、tones/。参考图/ 的七类静态资产子目录与 assets/ 下的同名资产 md 对应，relay/ 存放接力帧。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
 
-分镜文档按 EP001-S001-001.md 命名，图片提示词文档与图片同名，置于参考图对应子目录。图片和视频 Markdown 的生成留痕均严格按“对应的全部提示词内容 → Ark 请求内容记录表 → Ark 响应内容记录表”排列；提示词须完整记录实际提交的全部文本，请求表记录实际发送的原生字段和值，响应表记录 Ark 实际返回字段和值，不得用摘要替代或虚构。中文参数说明留在 Markdown；API body 只含当前模型 schema 支持的原生字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的参考图/类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP001-S001.mp4、EP001-S001-F/L/K.png 仅为通用示例，编号沿用剧本场景标题，L 只在生成后存在。完整 CLI 响应仍保存同基名.response.json 供追溯。
+分镜文档按 EP001-S001-001.md 命名，图片提示词文档与图片同名，置于参考图对应子目录。图片和视频 Markdown 的生成留痕均严格按“对应的全部提示词内容 → Ark 请求内容记录表 → Ark 响应内容记录表”排列；提示词须完整记录实际提交的全部文本，请求表记录实际发送的原生字段和值，响应表记录 Ark 实际返回字段和值，不得用摘要替代或虚构。中文参数说明留在 Markdown；API body 只含当前模型 schema 支持的原生字段。不得加入本地路径、speaker_id/voice_id、审核状态等非 API 参数。每个角色在项目 tones/ 固定一段经确认的样音，全片逐镜复用同一文件、不按镜头重生成；Seedance 源视频不得生成或烧录字幕及其他叠加文字，字幕留待后期单独制作。详见 references/storyboard.md、references/assets.md。图片在项目根目录下的参考图/类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP001-S001.mp4、EP001-S001-F/L/K.png 仅为通用示例，编号沿用剧本场景标题，L 只在生成后存在。完整 CLI 响应仍保存同基名.response.json 供追溯。
 
 唯一通用执行器 scripts/ark_film_generate.py 可复制到项目 scripts/，原样传递编辑后的完整 JSON 给 Ark CLI，不静默丢字段。默认只做离线校验和预览；实际图片或视频 API 调用必须先取得用户对该次生成的明确确认，并加 --confirm。提示词编写授权不等于媒体生成授权。不得为技能验证提交生成任务。
 
-其他细则见 references/generation.md：执行前先核对本机 CLI Action/schema、当前模型 supported_params、帧连续性、台词/声音及预计时长；官方契约不支持的字段不得写入 JSON 或声称已生效。
+其他细则见 references/generation.md：执行前先核对本机 CLI Action/schema、当前模型 supported_params、帧连续性、台词/声音及预计时长；官方契约不支持的字段不得写入 JSON 或声称已生效。视频生成字段按镜头目标选择：只在确实需要下一镜接力帧时请求 `return_last_frame=true`；按剧情是否需要声音设置 `generate_audio`，禁止执行器强加字段。
 
 ## 工作模式与规则优先级
 
-检查 drama/短剧项目时，检查项目内相关剧本、设定、资产、分镜、提示词/请求文档及生成记录的编剧、导演、平台提示词规格和政策风险；发现可确定的问题，在授权项目范围内直接增删改并复核，不只列建议。按请求进入编剧/返修、导演分镜、图片提示词/JSON、视频提示词/JSON模式，分别读取 references/screenplay.md、storyboard.md、seedream-character-image-guide.md、generation.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
+检查 drama/短剧项目时，检查项目内相关剧本、设定、资产、分镜、提示词/请求文档及生成记录的编剧、导演、平台提示词规格和政策风险；发现可确定的问题，在授权项目范围内直接增删改并复核，不只列建议。按请求进入编剧/返修、导演分镜、图片提示词/JSON、视频提示词/JSON、成片剪辑/交付模式，分别读取 references/screenplay.md、storyboard.md、seedream-character-image-guide.md、generation.md、post-production.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
 
 提示词先以缓存的 references/official/文档为准。Seedream 按 image-generation-api.md 的模型参数、输入限制和提示词长度要求；Seedance 按 create-video-generation-task-api.md、seedance-2-5.md 和 seedance-2-5-prompt-guide.md 的任务类型、素材 role、时长、比例、音频和提示词规则。编写 Seedance 视频提示词时，按需使用已缓存的官方 Seedance 提示词优化指南；不自动联网更新。优化建议不是 API 规范，须核对它仍匹配真实参考素材、剧情、人物连续性、项目音频约束及当前模型 schema。不得把提示词建议、工作流备注或本地路径写成 API 字段。
 
 政策自查要定位具体文本/镜头/素材、说明依据和风险、提出最小修订并复查；只报告文本初筛结果和待人工/平台核验事项，不承诺合规审批、备案、许可或发布通过。实际图片或视频生成必须针对本次任务另获明确授权。
 
-正文标记只作用于剧情段落，标题与审校表除外。提示词和TTS移除标记，保留原句与语气。场次与多镜唯一编号、资产状态双向核对和时长同步见 references/screenplay.md、references/assets.md。
+正文标记只作用于剧情段落，标题与审校表除外。提示词和TTS移除标记，保留原句与语气。场次与多镜唯一编号、资产状态双向核对和时长同步见 references/screenplay.md、references/assets.md。完整交付按剧本/返修 → 导演节拍与空间设计 → 分镜 → 资产及生成素材核验 → 后期剪辑、声音、字幕、母版检查推进；资产基准在编剧阶段建立并在分镜前冻结当前镜头所用状态，不等镜头生成后再补。

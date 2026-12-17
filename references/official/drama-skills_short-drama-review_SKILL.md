@@ -34,20 +34,20 @@ license: MIT
 
 按本次受审对象只打开对应的参考清单，不把整套项目和无关清单全塞进上下文：
 
-- 原著拆解（支持授权章节范围）与本地对标拆解边界：[原著与对标拆解核查清单](references/rubric-source-analysis.md)
-- 故事大纲、剧本、多元题材适配、节奏目标与三轮抽查：[故事大纲与剧本核查清单](references/rubric-story-script.md)
-- 角色/场景/道具设定、连戏锁、跨时代穿帮与生图提示词：[视觉设定与生图提示词核查清单](references/rubric-assets-prompts.md)
-- 剧本落镜完整度、稳机位原则、首尾帧与视频动态提示词：[分镜、首尾帧与视频动态核查清单](references/rubric-visual-motion.md)
-- 生成素材、《剪辑单.md》与整集成片切点接缝核查、六档分流与试拍调优：[成片看片与返工分流指南](references/generated-media.md)
-- 套路重复诊断（区分连戏吃书）、金句放行与返修引导：[去套路与反模板改法](references/anti-template-repair.md)
-- 本阶段职责边界与阻断级规则总表：[审查阶段职责与规则](references/stage-contract.md)
+- 原著拆解（支持授权章节范围）与本地对标拆解边界：[原著与对标拆解核查清单](../skills/short-drama-review/references/rubric-source-analysis.md)
+- 故事大纲、剧本、多元题材适配、节奏目标与三轮抽查：[故事大纲与剧本核查清单](../skills/short-drama-review/references/rubric-story-script.md)
+- 角色/场景/道具设定、连戏锁、跨时代穿帮与生图提示词：[视觉设定与生图提示词核查清单](../skills/short-drama-review/references/rubric-assets-prompts.md)
+- 剧本落镜完整度、稳机位原则、首尾帧与视频动态提示词：[分镜、首尾帧与视频动态核查清单](../skills/short-drama-review/references/rubric-visual-motion.md)
+- 生成素材、《剪辑单.md》与整集成片切点接缝核查、六档分流与试拍调优：[成片看片与返工分流指南](../skills/short-drama-review/references/generated-media.md)
+- 套路重复诊断（区分连戏吃书）、金句放行与返修引导：[去套路与反模板改法](../skills/short-drama-review/references/anti-template-repair.md)
+- 本阶段职责边界与阻断级规则总表：[审查阶段职责与规则](../skills/short-drama-review/references/stage-contract.md)
 
 ## 工作流
 
 1. **划定受审范围与先查硬账**：确认本次受审文档、章节或镜头范围及创作者已拍板的创作要求（未经创作者逐环确认的全流程预览草稿按待确认稿审视）。先核清标题编号重漏、链接与条目引用悬空、时长与合生分组覆盖、剧本全要素落镜、跨镜连戏状态，以及是否混入私有凭据或本机绝对路径；缺某份前置材料时只跳过依赖它的判断，其余照常审。
 2. **顺链条对账并凭实据开单**：按 `剧本事实 → 视觉设定 → 分镜起止状态 → 首尾帧提示词 → 视频动态 → 下一镜接戏 → 《剪辑单.md》与整集成片切点接缝` 核查上下游是否走样（指认篡改或漏拍须成对列出上下游原文）。每条问题单写清位置、实据、实际影响、局部修法与不得误伤的保留内容、负责技能及严重程度，不空扣“有 AI 味”“不够电影感”帽子。
 3. **局部补丁与亮点保护**：返修意见只针对病灶开最小局部补丁，不借局部毛病要求整集推倒重写。对比新旧稿时若发现润色压稿误删了抓人钩子、高潮金句或精妙包袱，单列 `## 被删的强钩子` 记下原位置与原句供执笔人取舍；复审时只核验返修点是否修通及保留内容是否完好，不翻已放行段落旧账。
-4. **定级、结论判定与返修分派**：按下方两张表确定问题级别与最终结论（详见 [审查阶段职责与规则](references/stage-contract.md)），再按负责技能归拢返修项交创作者拍板（下游返修与复审在用户明确指示时启动）。
+4. **定级、结论判定与返修分派**：按下方两张表确定问题级别与最终结论（详见 [审查阶段职责与规则](../skills/short-drama-review/references/stage-contract.md)），再按负责技能归拢返修项交创作者拍板（下游返修与复审在用户明确指示时启动）。
 
 ### 硬门禁 vs 软门禁与规则等级上限
 
@@ -71,4 +71,4 @@ license: MIT
 | `PROVISIONAL` | `PROVISIONAL` | 无 `blocker`；仅剩不影响主线推进且已写明下阶段修法的局部问题、待看片拍板的边界项，或尚有关键材料/音画未查看（未看素材如实标未知，不凭文件名猜测） |
 | `REVISE` | `REVISE` / `REJECT` | 存在 `blocker` 或未获创作者豁免的 `major` 硬伤需返工（整批失控需回退重设时，媒体结论记 `REJECT`，书面记 `REVISE` 并标明重设范围） |
 
-生成媒体看片六档分流细则见 [成片看片与返工分流指南](references/generated-media.md)。
+生成媒体看片六档分流细则见 [成片看片与返工分流指南](../skills/short-drama-review/references/generated-media.md)。

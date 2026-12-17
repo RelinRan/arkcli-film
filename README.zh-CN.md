@@ -2,7 +2,7 @@
 
 # ArkCLI Film
 
-用于短剧编剧、剧本返修、导演运镜、分镜设计、政策自查，以及准备 Ark Seedream/Seedance 请求的 skill。
+用于短剧开发与剧本编辑、导演设计、分镜、资产维护、Ark Seedream/Seedance 媒体制作、后期剪辑成片与政策自查的 skill。
 
 ## 功能
 
@@ -10,6 +10,7 @@
 - 带固定标记的剧本正文格式（`[AET]`、`[CDE]`、`[TAC]`、`[TSC]`），便于按类型检索和修改。
 - 资产描述库：角色、服装、场景、道具、武器、机械、动物、动作、特效、声音各有文字描述，与剧本的集数和场次保持同步，可直接用于 Seedream/Seedance 提示词。
 - 导演运镜设计和分镜连续性管理。
+- 剧本诊断返修、分镜生成预检、媒体缺陷归因修订和后期剪辑成片验收。
 - Seedream 图片、Seedance 视频请求 JSON，以及可复用的 Ark CLI 执行脚本。
 - 政策内容自查和离线查阅的官方资料缓存。
 
@@ -218,7 +219,7 @@ project/
 - **空间调度**：先确定每个人物的画面位置、朝向、视线、移动路线和道具归属，再安排镜头。相邻镜头保持动作轴线和画面方向一致；越轴或方向变化需要有画面内的依据，或用中性镜头重新交代空间。
 - **运镜**：每个运动镜头写清起点构图、触发动作、路径与方向、终点构图和停止方式。每镜以一个主要运动为主，不在一个短镜头里叠加推拉、摇移、环绕和升降。
 - **时间与转场**：按实际表演和运镜路径逐段计时，必须先后发生的动作按顺序分配时间。每个剪辑点写明切换依据，来自同一声源的声音在切换前后保持连续。
-- **镜间衔接**：同一场景的相邻镜头，以上一镜实际生成并通过审查的尾帧作为下一镜的首帧参考，并按这一画面的构图设计后续运镜。上一镜尾帧尚未生成或未通过审查时，标记为待办。
+- **镜间衔接**：接力镜头若使用参考音频，须走全模态参考模式，不能同时设置 `first_frame`/`last_frame`；把验收尾帧作为普通参考图并提示“首帧为图片N”，接受首帧一致性较弱。若严格首帧一致性优先，则使用 `first_frame` 并将对白配音放在后期。
 
 分镜修改后重新核对时长。详见 [references/storyboard.md](references/storyboard.md) 和 [references/camera-direction.md](references/camera-direction.md)。
 
@@ -229,7 +230,9 @@ project/
 - **角色图片提示词**：先读取项目的视觉基准和角色设定，再按用途编写，如定妆图、表情图、动作图、服装细节图或视频静帧。外观描述保持角色稳定特征及适用服装、状态一致；使用参考图时，写明参考什么、保持什么不变。
 - **图片提示词**：描述构图、人物或物件身份、材质、光线和视图要求，画幅与目标视频一致。
 - **视频提示词**：按时间顺序描述可见事件、表演、摄影机运动、每份参考素材的用途、每句对白的归属和场景内的声音。有对白的镜头必须有对白声音，没有对白的镜头保留现场环境声或动作声；外观和声音描述取自资产库，不加入主题音乐和 BGM。
-- **读音与音色**：生僻字和多音字在独立的发音辅助资料中标注拼音。角色的音色绑定记录在项目配置中，不作为 API 参数。
+- **读音与固定音色**：每个角色在 `$项目文件/tones/角色名.mp3` 保存按角色属性、用固定 `speaker_id` 生成并确认的样音，全片逐镜复用；在 `tones/tones.md` 用 `character | speaker_id | voice_spec | tone_path` 维护映射。参考音频按 `content` 顺序编号并通过 schema 支持的 `audio_url`/`reference_audio` 传入；提示词逐句绑定角色和音频编号，`voice_spec` 与台账一致，并明确“只参考音色，不参考其内容和台词”。情绪差异较大的场景可经确认增加按状态复用的样音，不按镜头重生成。
+- **镜间接力与音频**：首帧/首尾帧任务与含参考音频的全模态参考模式互斥。两者都需要时，将尾帧作为普通参考图并在提示词写明“首帧为图片N”，接受首帧一致性较弱；若要求严格首帧匹配，使用 `first_frame` 且把配音移至后期。音频限制按当前 model ID 核验；本地官方快照记载 Seedance-2.5-flash 支持 wav/mp3、单段 2–30 秒、总计不超过 30 秒、最多 5 段、单段不超过 15 MB、请求体不超过 64 MB。
+- **字幕**：Seedance 生成的视频画面不生成、不烧录字幕、台词、标题或叠加文字；字幕在后期依据定稿剧本单独制作。
 - **请求 JSON**：每张目标图片、每个分镜各保存一份可编辑的原生请求 JSON，与媒体文件同名。JSON 只包含所选模型当前 API schema 支持的字段；本地路径、音色 ID、审核状态等项目备注不写入请求体。
 - **政策自查**：提示词完成后按政策资料自查，并在交付前修正不符合项。
 
@@ -262,11 +265,15 @@ project/
 
 在 `video/` 中为每个分镜保存一份可编辑的原生请求 JSON。
 
-- 视频沿用已确认的场景和角色参考图。需要连续性时，将上一镜通过审查的尾帧作为下一镜的首帧参考。官方返回的尾帧是 JPEG，需重新编码为真实 PNG 后才能用于接力。
-- 在所选模型 schema 支持时，请求使用 `generate_audio=true` 和 `return_last_frame=true`。
+- 视频沿用已确认的场景和角色参考图。接力时按任务类型处理尾帧：含参考音频的全模态参考模式把尾帧作为普通参考图；严格首帧匹配则使用 `first_frame` 且不加入参考音频。官方返回的尾帧是 JPEG，需重新编码为真实 PNG 后才能用于接力。
+- 按镜头声音和接力需要选择 `generate_audio`、`return_last_frame` 等字段；只有当前 schema 支持且确有需要时才设置，不强制所有镜头开启。
 - 提交后用记录的任务 ID 查询状态，直到任务结束。超时或状态未知时先查询，不重复提交；失败不自动重试，以免重复计费。
 - 生成后对照分镜时间轴检查：事件顺序、镜头运动、人物朝向与口型、对白归属与发音、动作和道具的连续性、场景光线及画面缺陷。接力帧缺失、无法解码或与下一镜的衔接状态不符时，判定为未通过。
 - 响应保存为同基名的 `.response.json`，其中包含 CLI 完整输出、退出码、请求哈希和时间，用于追溯。
+
+### 后期剪辑与成片
+
+逐镜素材通过验收后，按剪辑清单组装粗剪和精剪，复核连续性、对白/现场声、字幕、AI 内容标识及授权信息，再按项目或目标平台已核实的规格导出并完整播放验收。不要用剪辑掩盖剧情或生成缺陷；需重新生成时先定位根因、只修相关输入，并另行确认本次调用。详见 [references/post-production.md](references/post-production.md)。
 
 ### 创作者中心与封面
 
@@ -285,7 +292,9 @@ project/
 3. 准备并审查图片素材及其请求 JSON。
 4. 根据已确认的分镜和参考素材编写视频提示词及请求 JSON。
 5. 离线预览请求；只有确实要生成媒体时才安装并认证 Ark CLI。
-6. 对每次具体生成先确认，再审查返回媒体；如需继续生成，先更新相关提示词或分镜。
+6. 按生成前预检核对素材映射、连续性、时间轴、模型 schema 和政策；有复杂动作且 Seedance 2.5 Draft 可用时，可经用户确认后先用 Draft 验证再生成正式片。
+7. 对每次具体生成先确认，再审查返回媒体；按缺陷根因做最小修订，避免无目标重复生成。
+8. 将验收通过的逐镜素材进入后期剪辑，完成声音、字幕、标识、母版导出和全片复核。
 
 
 ## 许可与第三方材料
@@ -295,3 +304,25 @@ project/
 ### 标记正文与资产交接
 
 标记用于剧情段落，标题与审校表除外；送入模型/TTS前移除标记，保留原句和必要语气。场次可拆多镜，各镜唯一编号。资产稳定ID及状态对应全部出场，正文与资产双向核对并同步受影响时长；提示词只取本镜可见的当前状态，不粘整库或混互斥状态。配乐建议独立保留，不生成主题音乐或BGM。详见 [assets.md](references/assets.md)、[screenplay.md](references/screenplay.md)。
+
+## 引用
+
+| 资源 | 描述 |
+|---|---|
+| [Ark CLI 文档](https://docs.volcengine.com/docs/ark/ark-cli?lang=zh) | Ark CLI 安装、认证与命令说明；离线快照：`references/official/ark-cli.md`。 |
+| [Ark 对话与生成](https://docs.volcengine.com/docs/ark/chat-and-generation?lang=zh) | Ark 通用对话、生成和 CLI 调用参考；离线快照：`references/official/chat-and-generation.md`。 |
+| [Seedream 5.5 文档](https://docs.volcengine.com/docs/ark/seedream-5-5?lang=en) | Seedream 模型能力与使用说明；离线快照：`references/official/seedream-5-5.md`。 |
+| [图片生成 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh) | 图片生成请求字段与 API 约束；离线快照：`references/official/image-generation-api.md`。 |
+| [Seedance 2.5 文档](https://docs.volcengine.com/docs/ark/seedance-2-5?lang=zh) | Seedance 2.5 视频生成能力、素材、任务及 Draft 模式说明（Draft 不支持 2.5 Flash）；离线快照：`references/official/seedance-2-5.md`。 |
+| [Seedance 2.5 提示词指南](https://docs.volcengine.com/docs/ark/seedance-2-5-prompt-guide?lang=zh) | Seedance 视频提示词结构和创作建议；离线快照：`references/official/seedance-2-5-prompt-guide.md`。 |
+| [视频生成任务 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh) | 创建视频生成任务的 API 参数与请求结构；离线快照：`references/official/create-video-generation-task-api.md`。 |
+| [角色音色台账模板](references/templates/tones.md) | 复制到每个项目的 `tones/tones.md`，登记角色、固定 `speaker_id`、`voice_spec` 和样音路径。 |
+| [查询视频生成任务 API](https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh) | 查询异步视频任务状态与结果；离线快照：`references/official/get-video-generation-task-api.md`。 |
+| [Seedream 提示词手册](https://jimeng.jianying.com/tutorials/seedream-5-5/) | Seedream 图像提示词与生成效果建议；离线副本：`references/official/seedream-prompt-manual.html`。 |
+| [微短剧管理办法（2026）](https://www.nrta.gov.cn/art/2026/7/31/art_1588_73827.html) | 微短剧管理与发行相关要求；离线副本：`references/official/policies/policy-microdrama-2026.html`。 |
+| [人工智能生成合成内容标识办法](https://www.nrta.gov.cn/art/2025/3/14/art_113_70340.html) | AI 生成合成内容标识要求；离线副本：`references/official/policies/policy-ai-label-2025.html`。 |
+| [网络短视频内容审核标准细则（2021）](https://www.nrta.gov.cn/art/2021/12/15/art_110_59299.html) | 短视频内容审核参考；离线副本：`references/official/policies/policy-shortvideo-2021.html`。 |
+| [抖音短剧小程序运营规范](https://partner.open-douyin.com/docs/resource/zh-CN/mini-app/operation/industry-norm/1/short-drama-app-operation) | 适用于抖音短剧小程序的运营规范；离线副本：`references/official/policies/douyin-miniapp-short-drama.html`。 |
+| [zenstory-ai/drama-skills（GitHub）](https://github.com/zenstory-ai/drama-skills) | 编剧、拆解、审读与分镜方法的参考项目；本 skill 对方法作了改写。许可记录和缓存文件清单见 `references/official/drama-skills-sources.md`、`references/official/drama-skills-LICENSE.txt`。 |
+
+Ark 与政策离线资料检索日期为 **2026-12-16**；使用前请核对官方现行版本。第三方资料仍受其各自许可与版权条款约束；本仓库 MIT License 仅适用于仓库中适用该许可的内容。

@@ -1,4 +1,4 @@
-﻿# Ark CLI 离线用法
+# Ark CLI 离线用法
 
 技能创建时本机 Ark CLI 为1.0.50；后续先查 arkcli --version、--help、+gen --help。Ark CLI 提供 +gen 快速生成，也提供 api raw Action；本技能的通用JSON runner选择 raw Action，以完整传递本机Action契约字段，实际调用前先查本机注册目录和OpenAPI schema。不能从 Action 注册推断模型开通或账号权限。
 
