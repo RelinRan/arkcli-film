@@ -257,7 +257,7 @@ Images are organized by category under `参考图/`: `character/`, `costume/`, `
 - One editable native request JSON is stored beside each intended image.
 - The helper can preview a request offline or submit it to Ark once that specific generation is confirmed. Failed requests are not retried automatically, to avoid duplicate charges.
 - Returned images are checked against the screenplay, storyboard, and asset entries: whether identity, costume, and prop ownership are correct, whether the composition fits the shot's purpose, and whether there are malformed limbs, structural defects, unrelated objects, or garbled text.
-- Record findings, causes, and the actual Ark response in the corresponding Markdown. Change only affected request JSON fields, and obtain confirmation for each new generation. The Markdown request/response tables are the traceability record; no sibling `<base name>.response.json` is written.
+- Record the shot, failed acceptance criterion, and diagnosed cause in the corresponding Markdown. Change only the related prompt or request fields and replace the current record in place. Confirm that another remote call is within the current authorization; the Markdown request/response tables remain the traceability record, with no sibling `<base name>.response.json`.
 
 ### Video generation and review
 
@@ -285,14 +285,15 @@ See [references/deliverables.md](references/deliverables.md) (Chinese).
 
 ### Typical production flow
 
-1. Write or revise the screenplay and confirm the episode-duration choice, keeping the asset descriptions under `assets/` in sync.
-2. Break each episode into timed shots and review directing, continuity, sound, and policy risks.
-3. Prepare and review image assets and their request JSON.
-4. Prepare video prompts and request JSON from the approved storyboard and references.
-5. Preview requests offline; install and authenticate Ark CLI only if real generation is needed.
-6. Preflight references, continuity, timing, model schema, and policy. For complex shots, Seedance 2.5 Draft can be used for a user-approved preview when the exact model and current API support it.
-7. Confirm each specific generation, inspect its output, and make a targeted revision based on the identified defect instead of repeating generations without a diagnosed cause.
-8. Assemble approved shot media in post, finish sound and subtitles, preserve required labels, export the master, and review the complete deliverable.
+1. Write or revise the screenplay, lock story facts and episode duration, and keep character, costume, scene, prop, action, and sound baselines in `assets/` synchronized.
+2. Design dramatic beats, staging, screen geography, camera paths, and handoffs before splitting the scene into timed shots with opening/ending states and sound ownership.
+3. Cross-check the screenplay, assets, and storyboard, then freeze the asset states and stable IDs needed by this batch of shots.
+4. Generate a fixed-speaker sample for each character from the approved character attributes, review it, and register it in `tones/tones.md`; reuse the approved file across shots.
+5. Generate and review character baseline images first, then create costume, scene, and prop references as needed. Unapproved images are not treated as locked references for video.
+6. Write Seedance prompts and native request JSON from the approved storyboard, assets, and references; verify reference binding, audio order, handoff mode, and the no-subtitles requirement.
+7. Preview offline and complete the hit-rate preflight for current model schema, inputs, continuity, timing, policy, and open issues. Fix hard blockers before submission.
+8. Confirm each specific generation, inspect the actual media, and make the smallest root-cause revision. Keep one current prompt, request, response, and execution state in each Markdown record.
+9. Assemble approved shot media in post, finish sound and subtitles, preserve required labels, export the master, and review the complete deliverable.
 
 ## License and third-party material
 
