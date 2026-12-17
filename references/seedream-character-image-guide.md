@@ -378,7 +378,7 @@ API：
 版本 / 日期：
 ```
 
-> 项目使用 assets/ 资产库时（见 [assets.md](assets.md)），第 9 节的角色圣经由 character.md（脸、体型、发型、标志性细节）和 costume.md（各状态的服装、鞋、配饰）共同充当；下面各模板的外观描述从这两个文件的条目逐字取用，不另行改写。新项目参考图默认存放在 `reference/character/` 与 `reference/costume/`；已有项目沿用现行目录名。
+> 项目使用 assets/ 资产库时（见 [assets.md](assets.md)），第 9 节的角色圣经由 character.md（脸、体型、发型、标志性细节）和 costume.md（各状态的服装、鞋、配饰）共同充当；下面各模板的外观描述从这两个文件的条目逐字取用，不另行改写。新项目角色参考图默认存放在 `reference/character/`；服装细节参考图如需单独制作，使用本指南在图片提示词层编写的 Seedream 提示词，存放于项目约定的 `reference/costume/`，不写入 costume.md；已有项目沿用现行目录名。
 > 每个资产 prompt 都从这份圣经复制外观描述，逐字一致；不要用"她/他/同上"。
 
 ---

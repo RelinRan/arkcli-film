@@ -1,9 +1,9 @@
 # 项目与创作者中心交付
 
 路径和 EP 编号仅为通用示例；项目 AGENTS.md 或用户给出的现行规范优先，不得把通用示例路径套用于已有项目。
-新项目目录建议为 novel/、screenplay/、settings/、storyboard/、assets/、reference/{character,costume,scene,props,weapons,machines,animals,relay}/、video/、publish/、evidence/、editing/、scripts/、tones/。已有项目若使用 `参考图/`、`creator-center/`、`reference-images/` 等旧目录名，同样遵循项目规范。
+新项目目录建议为 novel/、screenplay/、settings/、storyboard/、assets/、reference/{character,scene,weapons,machines,relay}/、video/、publish/、evidence/、editing/、scripts/、tones/。已有项目若使用 `参考图/`、`creator-center/`、`reference-images/` 等旧目录名，同样遵循项目规范。
 
-assets/ 存放资产的文字描述 md：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md，内容与规则见 [assets.md](assets.md)。reference/ 的七类静态资产子目录与同名资产 md 对应；relay/ 只放接力帧，actions、effects、sound 没有参考图子目录。使用早期类别目录名（scenes/、items/、machinery/ 等）的已有项目，按项目 AGENTS.md 处理，未经确认不改名或迁移。
+assets/ 存放资产的文字描述 md：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md，内容与规则见 [assets.md](assets.md)。reference/ 的子目录与四类 Seedream 资产 md（character、scene、weapons、machines）对应；relay/ 只放接力帧；costume、props、animals 属 Seedance 类资产，不从其 md 生成参考图，actions、effects、sound 也没有参考图子目录。使用早期类别目录名（scenes/、items/、machinery/ 等）的已有项目，按项目 AGENTS.md 处理，未经确认不改名或迁移。
 
 publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核字符数。
 
@@ -15,8 +15,8 @@ publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核
 完整制作按以下阶段门依次推进：
 
 1. **剧本定稿**：编剧完成剧本，锁定集/场编号、故事事实、对白、动作和时长；完成剧本自身的连续性与时长检查。
-2. **资产 Markdown**：导演只依据定稿剧本和当期平台提示词规则、政策要求编制 `assets/*.md`。每项列出用途和出场场次；需要参考图的资产有详细 `Seedream参考图描述`，用于视频的资产有详细 `Seedance视频描述`。完成剧本与资产的双向核对，并记录尚未确定的事项。
-3. **参考图**：按资产中的 Seedream 描述生成对应参考图；逐张检查是否符合资产身份、状态和政策要求，验收通过后登记为可用于后续视频的基准。未通过或尚未生成的图不得标成已验收。
+2. **资产 Markdown**：导演只依据定稿剧本和当期平台提示词规则、政策要求编制 `assets/*.md`。每项列出用途和出场场次，并按文件所属模型写详细描述：character、weapons、machines、scene 写 `Seedream参考图描述`，props、costume、animals、actions、sound、effects 写 `Seedance视频描述`，同一 md 内两类描述不得并存。资产或分镜文件已存在时，沿用、替换或删除须先询问用户。完成剧本与资产的双向核对，并记录尚未确定的事项。
+3. **参考图**：按 character、weapons、machines、scene 资产中的 Seedream 描述生成对应参考图；逐张检查是否符合资产身份、状态和政策要求，验收通过后登记为可用于后续视频的基准。未通过或尚未生成的图不得标成已验收。
 4. **角色音色**：依据资产中的角色声音设定，用 Ark 支持且当前身份已开通、并已核对 action/schema 的 TTS/语音模型生成固定样音 MP3；试听确认后在 `tones/tones.md` 绑定角色、speaker（若适用）、`voice_spec` 和 `tone_path`，并在备注记录来源、版本及确认状态。缺失或未确认的角色音色保持待办状态。
 5. **分镜 Markdown**：参考图和音色绑定完成后，导演依据定稿剧本与资产编写逐镜分镜。每镜绑定所用资产及状态、参考图和角色音色；Seedance 提示词按当期规则和政策要求，具体描述主体、空间、动作因果和时间顺序、摄影、对白归属、现场声音及首尾状态，并通过分镜预检。
 6. **视频生成**：逐镜确认参考图已验收、所需音色已绑定、分镜提示词已通过检查，且模型 schema、输入素材和生成授权均已确认，之后才提交视频任务。
