@@ -141,7 +141,7 @@ project/
 ├── settings/
 ├── storyboard/
 ├── assets/
-├── reference-images/
+├── 参考图/
 │   ├── character/
 │   ├── costume/
 │   ├── scene/
@@ -162,7 +162,7 @@ project/
 
 ## 各工作流程说明
 
-各流程的完整规则在 `references/` 下的对应文档中。项目自身的 `AGENTS.md` 和用户当前要求优先于这里的默认规则。
+检查 drama/短剧项目时，覆盖剧本、设定、资产、分镜、提示词及生成记录的编剧、导演、平台规格和政策问题；发现明确问题时直接增删改并复核。各流程的完整规则在 `references/` 下的对应文档中。项目自身的 `AGENTS.md` 和用户当前要求优先于这里的默认规则。
 
 ### 编剧
 
@@ -204,11 +204,12 @@ project/
 
 - **条目**：每个资产一个条目，包含类别与状态、出场场次、描述、变化与备注。描述按 Seedream/Seedance 提示词的写法书写，只写镜头能拍到、麦克风能录到的内容；分镜和提示词取用本镜可见特征与适用状态。
 - **与剧本同步**：条目的出场场次与剧本场景标题的编号对应。剧本新增了人物、道具或场次，或者资产的外观、状态发生变化时，同一次改动内同步另一处；交付前做双向核对。
-- **参考图**：`reference-images/` 的子目录与同名资产 md 对应，参考图及其请求 JSON 放在对应子目录；`relay/` 只存放接力帧。
+- **参考图**：`参考图/` 的子目录与同名资产 md 对应，参考图及其请求 JSON 放在对应子目录；`relay/` 只存放接力帧。
 - **音乐**：Seedance 生成的视频不加入主题音乐和 BGM。配乐不写入提示词和请求 JSON，只可作为后期建议记录在 `sound.md` 的单独小节中。
 
 详见 [references/assets.md](references/assets.md)。
 
+分镜保存在 `storyboard/`，每个拆分镜采用 `EP001-S001-001.md` 命名，文档以表格记录镜头设计、Seedance 中文参数说明表和生成结果表。图片提示词 Markdown 与图片同名，放在 `参考图/` 对应子目录，记录 Seedream 请求参数和生成结果。具体字段以当前模型 schema 为准。接力图采用 `EP001-S001-F/L/K.png`，拆镜时在场次后加入镜号。
 ### 导演与分镜
 
 把剧本节拍拆解为可直接用于生成的分镜计划，每镜都服务于一个剧情节拍或必要的空间信息。
@@ -249,7 +250,7 @@ project/
 
 ### 生图与图片审查
 
-图片素材按类别存放在 `reference-images/` 下的 `character/`、`costume/`、`scene/`、`props/`、`weapons/`、`machines/` 和 `animals/`，与 `assets/` 下的同名资产 md 对应；接力帧放在 `reference-images/relay/`。
+图片素材按类别存放在 `参考图/` 下的 `character/`、`costume/`、`scene/`、`props/`、`weapons/`、`machines/` 和 `animals/`，与 `assets/` 下的同名资产 md 对应；接力帧放在 `参考图/relay/`。
 
 - 每张目标图片旁保存一份可编辑的原生请求 JSON。
 - 辅助脚本可离线预览请求，也可在获得本次明确确认后提交 Ark。失败时不自动重试，以免重复计费。

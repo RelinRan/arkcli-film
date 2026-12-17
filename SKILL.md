@@ -19,9 +19,9 @@ description: 编写、返修微短剧剧本，维护与剧本同步的资产描�
 
 Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索日期为 2026-12-16；它们便于离线查阅，但不保证始终是最新版本。首次使用、CLI/schema 与快照不一致、模型或规则可能变化、以及政策发布前，按 references/generation.md 核验当前官方资料；无法联网时明确标注快照日期，不声称已确认当前规则。
 
-项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、settings/、storyboard/、assets/、reference-images/{character,costume,scene,props,weapons,machines,animals,relay}/、video/、creator-center/、evidence/、editing/、scripts/、tones/。reference-images/ 的七类静态资产子目录与 assets/ 下的同名资产 md 对应，relay/ 存放接力帧。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
+项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、settings/、storyboard/、assets/、参考图/{character,costume,scene,props,weapons,machines,animals,relay}/、video/、creator-center/、evidence/、editing/、scripts/、tones/。参考图/ 的七类静态资产子目录与 assets/ 下的同名资产 md 对应，relay/ 存放接力帧。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
 
-图片/视频 JSON 与目标图/视频同名、放在对应目录，只保留接口原生请求字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的 reference-images/ 类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP001-S001.mp4、EP001-S001-F/L/K.png 仅为通用示例，编号沿用剧本场景标题，L 只在生成后存在。响应保存同基名.response.json。
+分镜文档按 EP001-S001-001.md 命名，含 Seedance 请求参数表和生成结果记录表；图片提示词文档与图片同名，置于参考图对应子目录，含 Seedream 请求参数表和生成结果记录表。中文参数说明留在 Markdown；API body 只含当前模型 schema 支持的原生字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的参考图/类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP001-S001.mp4、EP001-S001-F/L/K.png 仅为通用示例，编号沿用剧本场景标题，L 只在生成后存在。响应保存同基名.response.json。
 
 唯一通用执行器 scripts/ark_film_generate.py 可复制到项目 scripts/，原样传递编辑后的完整 JSON 给 Ark CLI，不静默丢字段。默认只做离线校验和预览；实际图片或视频 API 调用必须先取得用户对该次生成的明确确认，并加 --confirm。提示词编写授权不等于媒体生成授权。不得为技能验证提交生成任务。
 
@@ -29,7 +29,7 @@ Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索�
 
 ## 工作模式与规则优先级
 
-按请求进入编剧/返修、导演分镜、图片提示词/JSON、视频提示词/JSON模式，分别读取 references/screenplay.md、storyboard.md、seedream-character-image-guide.md、generation.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
+检查 drama/短剧项目时，检查项目内相关剧本、设定、资产、分镜、提示词/请求文档及生成记录的编剧、导演、平台提示词规格和政策风险；发现可确定的问题，在授权项目范围内直接增删改并复核，不只列建议。按请求进入编剧/返修、导演分镜、图片提示词/JSON、视频提示词/JSON模式，分别读取 references/screenplay.md、storyboard.md、seedream-character-image-guide.md、generation.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
 
 提示词先以缓存的 references/official/文档为准。Seedream 按 image-generation-api.md 的模型参数、输入限制和提示词长度要求；Seedance 按 create-video-generation-task-api.md、seedance-2-5.md 和 seedance-2-5-prompt-guide.md 的任务类型、素材 role、时长、比例、音频和提示词规则。编写 Seedance 视频提示词时，按需使用已缓存的官方 Seedance 提示词优化指南；不自动联网更新。优化建议不是 API 规范，须核对它仍匹配真实参考素材、剧情、人物连续性、项目音频约束及当前模型 schema。不得把提示词建议、工作流备注或本地路径写成 API 字段。
 

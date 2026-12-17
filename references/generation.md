@@ -4,7 +4,7 @@
 
 官方文档中的推荐提示词长度与 API schema 的硬性字段/取值限制分开处理；不得把建议长度当作 API 参数或据此机械截断。提示词过长时先去重、压缩表达，保留剧情因果、主体/素材绑定、连续性和必要约束；最终请求字段以当前具体模型的 schema 为准。
 
-JSON 是目标接口的原生请求 body，只放官方文档和当前 model supported_params 支持的字段。图片每个资产一个 JSON，放对应参考图类别目录；视频每镜一个 JSON，放视频目录。JSON 与媒体同基名。response JSON 为CLI完整输出、退出码、请求hash和时间；视频提交后用已记录 task ID 查询直到终态，不能因超时重提。成功后下载 video_url；读取 last_frame_url 并转存接力目录，官方尾帧为 JPEG，须用 Pillow 等解码后重新编码成真实 PNG。图片按 data[].url 或 data[].b64_json 落盘。失败不自动重试，以免重复扣费。保存响应但不可将本地元数据塞入API请求体。
+JSON 是目标接口的原生请求 body，只放官方文档和当前 model supported_params 支持的字段。图片提示词 Markdown 与图片同基名，放在 `参考图/` 对应分类目录；视频请求 JSON 与分镜 Markdown 位于 `video/` 和 `storyboard/` 各自约定位置。分镜 Markdown 用中文表格记录所需 Seedance 参数和生成结果；图片 Markdown 用中文表格记录所需 Seedream 参数和生成结果。中文参数描述只留在 Markdown 文档中，不进入 API body。response JSON 为CLI完整输出、退出码、请求hash和时间；视频提交后用已记录 task ID 查询直到终态，不能因超时重提。成功后下载 video_url；读取 last_frame_url 并转存接力目录，官方尾帧为 JPEG，须用 Pillow 等解码后重新编码成真实 PNG。图片按 data[].url 或 data[].b64_json 落盘。失败不自动重试，以免重复扣费。保存响应但不可将本地元数据塞入API请求体。
 
 执行前对本机CLI核对：版本、Action注册、公开schema。不得预设或照搬 raw Action 名称。实际执行前必须从本机 `arkcli api --list` 和 `arkcli docs apis spec`（以当前 `--help` 确认的语法为准）定位图片/视频 Action 的准确名称、输入结构和返回结构；无法确认时停止，不猜测。保留整个payload原样传递；Runner不将字段映射到不完整的+gen flags。
 
