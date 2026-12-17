@@ -267,7 +267,7 @@ One editable native request JSON is stored for each storyboard shot under `video
 - Select fields such as `generate_audio` and `return_last_frame` according to each shot's audio and handoff needs. Set them only when the current schema supports them and the shot requires them; they are not mandatory for every shot.
 - After submission, the recorded task ID is polled until the task reaches a final state. If a request times out or its status is unknown, the task is queried instead of resubmitted, and failed tasks are not retried automatically, to avoid duplicate charges.
 - Returned video is checked against the shot plan: event order, camera movement, character facing and lip movement, dialogue ownership and pronunciation, continuity of actions and props, scene lighting, and visual defects. A missing relay frame, one that cannot be decoded, or one that does not match the next shot's handoff state is marked as not passed.
-- Record the returned task ID, status, media URL, or error fields in the storyboard Markdown response table. The runner keeps a separate execution-state file for safe asynchronous polling, but does not write a sibling `<base name>.response.json`.
+- Record returned task IDs, statuses, media URLs, and errors in the storyboard Markdown response table. Each Markdown record keeps one current prompt, Ark request, Ark response, and execution state. Regeneration replaces those sections in place and never appends attempt history. Resolve an active or unknown task by task ID before replacing its record. Pass `--record-md` when the corresponding Markdown file is not adjacent to the request JSON.
 
 ### Post-production and final delivery
 

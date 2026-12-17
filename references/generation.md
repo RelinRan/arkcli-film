@@ -24,11 +24,11 @@
 
 当目标模型和当前 API schema 明确支持 Seedance 2.5 Draft 模式、且用户已同意这一步的额外生成时，可对动作复杂、构图风险高或前镜衔接敏感的镜头先做 480p Draft 预览，先检查动作、调度与提示词意图，再用该 Draft 任务 ID 生成正式片；Seedance 2.5 Flash 不支持该模式，Draft 预览按官方说明计费，故只用于一次完整生成的风险明显高于预览成本的镜头。Draft 与正式片的参数自动复用/禁止重复传入规则、有效期、分辨率和计费按当前官方文档核对。Draft 不作为强制步骤，也不自动生成；若不支持或用户未选此路径，使用增强预检后的正式请求。
 
-JSON 是目标接口的原生请求 body，只放官方文档和当前 model supported_params 支持的字段。图片提示词 Markdown 与图片同基名，放在 `参考图/` 对应分类目录；视频 Markdown 为对应分镜文档，视频文件按项目约定放在 `video/`。图片和视频 Markdown 的生成留痕都固定按“对应的全部提示词内容 → Ark 请求内容记录表 → Ark 响应内容记录表”排列：第一部分逐字完整保留本次实际提交的所有提示词文本；请求记录表按字段逐项记录实际发送的完整原生请求值，列为“中文描述｜API 字段｜实际请求值｜说明”；响应记录表按字段逐项记录 Ark 实际返回值，列为“中文描述｜Ark 响应字段｜实际返回值｜说明”。不得概述、删减或编造实际提示词、请求值或响应值。尚未执行时请求值及响应值写“待生成”。中文描述只作文档说明，不进入 API body。Ark 实际响应字段和值直接写入对应 Markdown 响应记录表；不另存同基名 `.response.json`。异步视频任务可使用独立执行状态文件记录 task ID 和轮询状态。视频提交后用已记录 task ID 查询直到终态，不能因超时重提。成功后下载 video_url；读取 last_frame_url 并转存接力目录，官方尾帧为 JPEG，须用 Pillow 等解码后重新编码成真实 PNG。图片按 data[].url 或 data[].b64_json 落盘。失败不自动重试，以免重复扣费。保存响应但不可将本地元数据塞入 API 请求体。
+JSON 是目标接口的原生请求 body，只放官方文档和当前 model supported_params 支持的字段。图片提示词 Markdown 与图片同基名，放在 `参考图/` 对应分类目录；视频 Markdown 为对应分镜文档，视频文件按项目约定放在 `video/`。图片和视频对应 Markdown 固定只有一份当前记录，按“对应的全部提示词内容 → Ark 请求内容记录表 → Ark 响应内容记录表 → Ark 执行状态”排列。第一节完整保留实际提交的全部提示词；请求表逐项记录完整原生请求字段和值；响应表逐项记录 Ark 实际返回字段和值；执行状态只保留当前 request hash、task ID 和状态。修改提示词并重新生成时，原位替换这四节，禁止追加尝试历史或重复章节。未执行时请求值、响应值写“待生成”，状态写“未提交”。Ark 实际响应字段和值直接写入对应 Markdown 响应记录表；不另存同基名 `.response.json`。异步状态每次变化覆盖同一状态块。对提交中、已提交或状态未知的任务，必须先用 task ID 查询至终态，不能覆盖记录或重提。旧 `.execution.json` 与 Markdown 冲突、标记重复或损坏时停止处理；一致的旧记录迁移后才移除旁文件。分镜 Markdown 与请求 JSON 不同目录时，通过 `--record-md` 指向分镜文档。成功后下载 video_url；读取 last_frame_url 并转存接力目录，官方尾帧为 JPEG，须解码后重新编码成真实 PNG。图片按 data[].url 或 data[].b64_json 落盘。失败不自动重试，以免重复扣费。
 
 执行前对本机CLI核对：版本、Action注册、公开schema。不得预设或照搬 raw Action 名称。实际执行前必须从本机 `arkcli api --list` 和 `arkcli docs apis spec`（以当前 `--help` 确认的语法为准）定位图片/视频 Action 的准确名称、输入结构和返回结构；无法确认时停止，不猜测。保留整个payload原样传递；Runner不将字段映射到不完整的+gen flags。
 
-将 scripts/ark_film_generate.py 复制至项目 scripts/。
+将 scripts/ark_film_generate.py 复制至项目 scripts/。视频请求 JSON 与分镜 Markdown 分目录时，运行器需使用 `--record-md storyboard/EP001-S001-001.md` 指向唯一记录文档。
 离线预览：python scripts/ark_film_generate.py request.json --kind image|video
 真实API：仅用户明确授权本次生成后，加 --confirm。先确认模型ID、费用/数量、引用素材、prompt、输出位置及JSON字段。视频超时或提交状态未知时查询任务，不重提。
 

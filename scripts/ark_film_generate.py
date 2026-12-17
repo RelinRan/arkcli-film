@@ -1,11 +1,45 @@
 #!/usr/bin/env python3
 """Forward native Ark image/video JSON bodies; default mode is offline preview."""
-import argparse, base64, hashlib, importlib.util, json, os, shutil, subprocess, sys, time, urllib.request
+import argparse, base64, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, time, urllib.request
 from datetime import datetime, timezone
 from pathlib import Path
 
 CREATE={"image":"arkruntime.generate_images","video":"arkruntime.create_content_generation_task"}
 QUERY="arkruntime.get_content_generation_task"
+STATE_START="<!-- ARKCLI_EXECUTION_STATE:START -->"
+STATE_END="<!-- ARKCLI_EXECUTION_STATE:END -->"
+
+def load_execution(markdown, legacy_path):
+    text=markdown.read_text(encoding="utf-8")
+    start_count=text.count(STATE_START); end_count=text.count(STATE_END)
+    if start_count != end_count or start_count > 1:
+        raise ValueError(f"Duplicate or unbalanced execution-state markers in {markdown}")
+    pattern=re.compile(re.escape(STATE_START)+r"\s*```json\s*(.*?)\s*```\s*"+re.escape(STATE_END),re.S)
+    match=pattern.search(text)
+    if start_count and not match:
+        raise ValueError(f"Malformed execution-state block in {markdown}")
+    current=json.loads(match.group(1)) if match else None
+    if current is not None and (not isinstance(current,dict) or not isinstance(current.get("status"),str)):
+        raise ValueError(f"Invalid current execution state in {markdown}")
+    legacy=json.loads(legacy_path.read_text(encoding="utf-8")) if legacy_path.exists() else None
+    if legacy is not None and current is not None and legacy != current:
+        raise ValueError(f"Conflicting legacy and Markdown execution records; resolve manually: {legacy_path}")
+    return text,pattern,current or legacy
+
+def save_execution(markdown, legacy_path, text, pattern, state):
+    latest=markdown.read_text(encoding="utf-8")
+    if latest.count(STATE_START) != latest.count(STATE_END) or latest.count(STATE_START) > 1:
+        raise ValueError(f"Duplicate or unbalanced execution-state markers in {markdown}")
+    match=pattern.search(latest)
+    if latest.count(STATE_START) and not match:
+        raise ValueError(f"Malformed execution-state block in {markdown}")
+    block=STATE_START+"\n```json\n"+json.dumps(state,ensure_ascii=False,indent=2)+"\n```\n"+STATE_END
+    updated=pattern.sub(lambda _:block,latest,count=1) if match else latest.rstrip()+"\n\n## Ark \u6267\u884c\u72b6\u6001\n\n"+block+"\n"
+    temp=markdown.with_name(markdown.name+".tmp")
+    with temp.open("w",encoding="utf-8",newline="") as f: f.write(updated)
+    os.replace(str(temp),str(markdown))
+    if legacy_path.exists(): legacy_path.unlink()
+    return updated,pattern
 
 def walk(value):
     if isinstance(value,dict):
@@ -67,6 +101,7 @@ def main():
     ap.add_argument("request_json",type=Path)
     ap.add_argument("--kind",choices=("image","video"),required=True)
     ap.add_argument("--project-root",type=Path)
+    ap.add_argument("--record-md",type=Path,help="corresponding prompt/request/response Markdown (required when not adjacent to the JSON)")
     ap.add_argument("--confirm",action="store_true",
                     help="authorize this specific remote generation and its polling/download")
     a=ap.parse_args()
@@ -88,27 +123,25 @@ def main():
     env=os.environ.copy()
     env.update(ARKCLI_NO_UPDATE_NOTIFIER="1",ARKCLI_CALLER_TYPE="ai_agent",
                ARKCLI_CALLER_NAME="codex",ARKCLI_SKILL_NAME="arkcli-film")
-    statepath=f.with_name(f.stem+".execution.json")
-    if statepath.exists():
-        try:
-            previous=json.loads(statepath.read_text(encoding="utf-8"))
-        except Exception:
-            ap.error(f"Cannot safely read execution record: {statepath}")
+    markdown=(a.record_md.resolve() if a.record_md else f.with_suffix(".md"))
+    if not markdown.is_file():
+        ap.error(f"Matching Markdown record is required for execution state: {markdown}")
+    legacy_path=f.with_name(f.stem+".execution.json")
+    try:
+        markdown_text,state_pattern,ledger=load_execution(markdown,legacy_path)
+    except Exception as e:
+        ap.error(f"Cannot safely read execution record in {markdown}: {e}")
+    previous=ledger
+    if previous:
         prior_status=previous.get("status")
         prior_digest=previous.get("request_sha256")
         if prior_status in ("submitting","submitted","unknown_or_running"):
-            ap.error(f"Prior task may still be active ({prior_status}); inspect and resolve it before submitting again: {statepath}")
-        if prior_digest == digest:
-            ap.error("Request JSON is unchanged from its prior attempt. Edit the JSON before submitting a new generation.")
-        archive_tag=(prior_digest or "unknown")[:12]
-        for prior_file in (statepath,):
-            if prior_file.exists():
-                archived=prior_file.with_name(prior_file.stem+".attempt-"+archive_tag+prior_file.suffix)
-                if archived.exists():
-                    ap.error(f"Archive already exists; preserving both records: {archived}")
-                shutil.move(str(prior_file),str(archived))
+            ap.error(f"Prior task may still be active ({prior_status}); inspect and resolve it before submitting again: {markdown}")
+    if previous and prior_digest == digest:
+        ap.error("Request JSON is unchanged from the current record. Update its prompt/request and replace the Markdown contents before regenerating.")
     state={"request_sha256":digest,"status":"submitting"}
-    statepath.write_text(json.dumps(state),encoding="utf-8")
+    try: markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
+    except Exception as e: ap.error(f"Cannot safely update execution state: {e}")
     response={"timestamp_utc":datetime.now(timezone.utc).isoformat(),
               "kind":a.kind,"action":action,"model":body["model"],
               "request_file":f.name,"request_sha256":digest}
@@ -119,18 +152,19 @@ def main():
                  (f.parent.parent if f.parent.name.lower() in ("视频","video") else f.parent))
         saved=[]
         if a.kind=="image":
-            state.update(status="completed")
-            statepath.write_text(json.dumps(state),encoding="utf-8")
             saved=save_image_outputs(data,f.stem,f.parent,body.get("output_format","png"))
             if not saved:
                 response["asset_note"]="No recognized image data[].url/b64_json found; inspect raw response."
                 raise RuntimeError(response["asset_note"])
         else:
             task_id=first_value(data,"id")
-            if not task_id: raise RuntimeError("submission response has no task id; do not resubmit automatically")
+            if not task_id:
+                state.update(status="unknown_or_running", error="submission response has no task id")
+                markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
+                raise RuntimeError("submission response has no task id; inspect the Ark task list before resubmitting")
             response["task_id"]=task_id
             state.update(task_id=task_id,status="submitted")
-            statepath.write_text(json.dumps(state),encoding="utf-8")
+            markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
             deadline=time.monotonic()+1800
             current=None
             while time.monotonic()<deadline:
@@ -140,6 +174,8 @@ def main():
                 time.sleep(15)
             if current is None or first_value(current,"status") not in ("succeeded","failed","cancelled"):
                 response["task_status"]="unknown_or_running"
+                state.update(status="unknown_or_running")
+                markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
                 response["task_query"]=current
                 raise RuntimeError(f"task {task_id} still unresolved; query this ID later, do not resubmit")
             response["task_query"]=current
@@ -147,10 +183,8 @@ def main():
             response["task_status"]=status
             if status!="succeeded":
                 state.update(status=status)
-                statepath.write_text(json.dumps(state),encoding="utf-8")
+                markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
                 raise RuntimeError(f"video task ended with status {status}; no retry submitted")
-            state.update(status="completed")
-            statepath.write_text(json.dumps(state),encoding="utf-8")
             video=first_value(current,"video_url")
             tail=first_value(current,"last_frame_url")
             if not video: raise RuntimeError("Task succeeded but no video_url was returned.")
@@ -179,9 +213,17 @@ def main():
         response["saved_files"]=saved
         response["exit_code"]=0
         state.update(status="completed")
-        statepath.write_text(json.dumps(state),encoding="utf-8")
+        markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
     except Exception as e:
         response["error"]=str(e);response["exit_code"]=1
+        if state.get("status") in ("submitted","unknown_or_running"):
+            state.update(error=str(e))
+        elif a.kind=="video" and state.get("status")=="submitting":
+            state.update(status="unknown_or_running",error=str(e))
+        else:
+            state.update(status="failed",error=str(e))
+        try: markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
+        except Exception as save_error: print(f"execution_state_write_error={save_error}",file=sys.stderr)
     print("response_for_markdown="+json.dumps(response,ensure_ascii=False,separators=(",",":")))
     for item in response.get("saved_files",[]): print(f"saved={item}")
     if response.get("error"): print(response["error"],file=sys.stderr)
