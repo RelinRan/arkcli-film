@@ -142,6 +142,23 @@ class MarkdownLedgerTests(unittest.TestCase):
             self.assertEqual(film.task_exit_code(result["status"]), 1)
             self.assertEqual(ledger.find_task("task-fail")["response"]["task_query"]["status"], "failed")
 
+    def test_succeeded_without_download_blocks_new_submission(self):
+        entry = self.entry()
+        entry.update({"status": "succeeded", "response": {"submit_response": {"id": "task-ok"}}})
+        with film.MarkdownLedger(self.path) as ledger:
+            ledger.save(entry)
+            self.assertEqual(ledger.latest_active()["status"], "succeeded")
+
+    def test_query_handles_missing_response_object(self):
+        entry = self.entry()
+        entry.update({"task_id": "task-running", "status": "submitted", "response": None})
+        with film.MarkdownLedger(self.path) as ledger:
+            ledger.save(entry)
+            with mock.patch.object(film, "invoke", return_value={"status": "running"}):
+                result = film.query_task("task-running", {}, entry, ledger, Path(self.temp.name), Path(self.temp.name) / "shot.json")
+            self.assertEqual(result["status"], "unknown_or_running")
+            self.assertIsNone(result["response"]["submit_response"])
+
     def test_resume_task_failure_returns_nonzero_from_cli(self):
         entry = self.entry()
         entry.update({"task_id": "task-cli-fail", "status": "submitted", "request_file": str(Path(self.temp.name) / "shot.json"),

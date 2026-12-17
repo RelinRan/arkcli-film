@@ -334,7 +334,12 @@ class MarkdownLedger:
         legacy_path.unlink()
 
     def latest_active(self):
-        active = [item["entry"] for item in self.entries.values() if item["entry"].get("status") in ("submitting", "submitted", "unknown_or_running", "download_failed")]
+        # Any non-terminal record must be resolved before a new paid request.
+        # In particular, a crash can leave a terminal Ark response persisted
+        # before its media download; `succeeded` is therefore recoverable too.
+        terminal = {"completed", "failed", "cancelled"}
+        active = [item["entry"] for item in self.entries.values()
+                  if item["entry"].get("status") not in terminal]
         return max(active, key=lambda e: e.get("updated_at", "")) if active else None
 
 
@@ -441,7 +446,8 @@ def download_video_result(entry, task_data, project, request_path, kind):
     if entry.get("return_last_frame") and not tail_url:
         raise RuntimeError("Task succeeded but the requested last_frame_url was not returned.")
     entry["saved_files"] = []
-    video_dir = (project / "video") if request_path.parent.name.lower() in ("视频", "video") else request_path.parent
+    output_dir = entry.get("output_dir")
+    video_dir = Path(output_dir) if output_dir else ((project / "video") if request_path.parent.name.lower() in ("视频", "video") else request_path.parent)
     dest = video_dir / (request_path.stem + ".mp4")
     download(video_url, dest)
     saved.append(str(dest))
@@ -485,7 +491,9 @@ def query_task(task_id, env, entry, ledger, project, request_path):
         entry["error"] = "Task query failed; safe to retry this query, not the generation: " + str(exc)
         ledger.save(entry)
         return entry
-    entry["response"] = {"submit_response": entry.get("response", {}).get("submit_response"), "task_query": data}
+    previous_response = entry.get("response")
+    submit_response = previous_response.get("submit_response") if isinstance(previous_response, dict) else None
+    entry["response"] = {"submit_response": submit_response, "task_query": data}
     entry.pop("error", None)
     status = first_value(data, "status")
     if status in ("succeeded", "failed", "cancelled"):
@@ -604,6 +612,9 @@ def main():
                 recorded_request = Path(entry["request_file"]) if entry.get("request_file") else request_path
                 if recorded_request is None:
                     raise RuntimeError("record has no request_file; supply the original request_json path to resume safely")
+                recorded_request = recorded_request.expanduser()
+                if not recorded_request.is_absolute():
+                    recorded_request = (markdown.parent / recorded_request).resolve()
                 if not args.project_root and entry.get("project_root"):
                     project = Path(entry["project_root"])
                 result = query_task(args.resume_task, env, entry, ledger, project, recorded_request)
@@ -613,7 +624,8 @@ def main():
                 entry = ledger.entries.get(args.resume_record, {}).get("entry")
                 if not entry:
                     raise RuntimeError(f"generation record {args.resume_record} was not found in {markdown}")
-                if entry.get("kind") != "image" or not entry.get("response", {}).get("submit_response"):
+                response = entry.get("response")
+                if entry.get("kind") != "image" or not isinstance(response, dict) or not response.get("submit_response"):
                     raise RuntimeError("record has no recoverable image response; inspect the Ark result before considering another generation")
                 if entry.get("status") == "completed" and outputs_exist(entry):
                     print(json.dumps(entry, ensure_ascii=False, indent=2))
@@ -621,7 +633,9 @@ def main():
                 image_request_path = entry.get("request_file") or (str(request_path) if request_path else None)
                 if not image_request_path:
                     raise RuntimeError("record has no request_file; supply the original request JSON path to recover image output")
-                image_request = Path(image_request_path)
+                image_request = Path(image_request_path).expanduser()
+                if not image_request.is_absolute():
+                    image_request = (markdown.parent / image_request).resolve()
                 entry["saved_files"] = []
                 try:
                     saved = save_image_outputs(entry["response"]["submit_response"], image_request.stem, image_request.parent,
@@ -663,6 +677,7 @@ def main():
                 "request_sha256": digest,
                 "request_file": str(request_path),
                 "project_root": str(project),
+                "output_dir": str((project / "video") if args.kind == "video" else request_path.parent),
                 "request": body,
                 "response": None,
                 "status": "submitting",
