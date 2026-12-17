@@ -2,7 +2,7 @@
 
 ## Markdown 编码与乱码处理
 
-项目 `assets/*.md`、`tones/tones.md` 以及其他项目 Markdown 统一使用 UTF-8（无 BOM）读写。写入后立即用 UTF-8 严格解码回读，并核对中文名称、角色台词和关键描述与写入前一致；不得经由系统默认代码页、未声明编码的重定向或会把非 ASCII 字符替换成 `?` 的终端管道生成文件。PowerShell 写文件时显式使用 `[System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($false))`，避免依赖 PowerShell 版本的默认编码。生成器和编辑流程必须保留中文原文，解码失败时应报错，不能用替换字符继续保存。
+项目 `assets/*.md`、`tones/tones.md` 以及其他项目 Markdown 统一使用 UTF-8（无 BOM）读写。写入后立即用 UTF-8 严格解码回读，并核对中文名称、角色台词和关键描述与写入前一致；不得经由系统默认代码页、未声明编码的重定向或会把非 ASCII 字符替换成 `?` 的终端管道生成文件。可先把完整内容写入 UTF-8 源文件，再运行 `python scripts/write_utf8_markdown.py 源文件.md assets/character.md` 安全落盘；脚本拒绝无效 UTF-8、BOM、替换字符和连续三个以上问号，确属内容需要时才传 `--allow-suspicious-text`。PowerShell 直接写文件时显式使用 `[System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($false))`，避免依赖版本默认编码。生成器和编辑流程必须保留中文原文，解码失败时应报错，不能用替换字符继续保存。
 
 若读回内容已出现字面 `????`、`�` 或明显乱码，先停止覆盖并检查版本控制、编辑器本地历史、备份及原始剧本等权威来源。问号替换造成的信息不可逆；不能通过重新编码或猜测来“修复”。只有找到可信原文后才恢复，并逐条对照正文、分镜和资产状态。
 

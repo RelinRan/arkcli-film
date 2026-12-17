@@ -11,6 +11,7 @@ import re
 import shutil
 import subprocess
 import sys
+import tempfile
 import time
 import urllib.request
 import uuid
@@ -33,13 +34,37 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def atomic_write(path, content):
+def atomic_write(path, content, expected_bytes=None):
     temp = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
-    with temp.open("w", encoding="utf-8", newline="") as stream:
-        stream.write(content)
-        stream.flush()
-        os.fsync(stream.fileno())
-    os.replace(str(temp), str(path))
+    try:
+        with temp.open("w", encoding="utf-8", newline="") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        if expected_bytes is not None and path.read_bytes() != expected_bytes:
+            raise RuntimeError(f"Concurrent edit detected; left the Markdown untouched: {path}")
+        os.replace(str(temp), str(path))
+    finally:
+        try:
+            temp.unlink()
+        except FileNotFoundError:
+            pass
+
+
+def atomic_write_bytes(path, content):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
+    try:
+        with temp.open("wb") as stream:
+            stream.write(content)
+            stream.flush()
+            os.fsync(stream.fileno())
+        os.replace(str(temp), str(path))
+    finally:
+        try:
+            temp.unlink()
+        except FileNotFoundError:
+            pass
 
 
 class MarkdownLedger:
@@ -62,7 +87,7 @@ class MarkdownLedger:
             except FileExistsError:
                 raise RuntimeError(f"Markdown is locked by another generation process: {self.lock_path}")
         try:
-            self.text = self.path.read_text(encoding="utf-8")
+            self.text = self.path.read_bytes().decode("utf-8")
             self._parse()
             self._migrate_legacy_state()
         except Exception:
@@ -80,6 +105,10 @@ class MarkdownLedger:
         if os.name == "nt":
             import ctypes
             kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+            kernel32.OpenProcess.restype = ctypes.c_void_p
+            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+            kernel32.CloseHandle.restype = ctypes.c_int
             handle = kernel32.OpenProcess(0x1000, False, pid)
             if handle:
                 kernel32.CloseHandle(handle)
@@ -129,14 +158,9 @@ class MarkdownLedger:
             }
         else:
             entry = self.entries[legacy_id]["entry"]
-        section = re.search(r"(?m)^##\s+Ark 执行状态\s*$", self.text)
-        section_start = section.start() if section else match.start()
-        if section:
-            next_heading = re.search(r"(?m)^##\s+", self.text[section.end():])
-            section_end = section.end() + (next_heading.start() if next_heading else len(self.text) - section.end())
-        else:
-            section_end = match.end()
-        updated = self.text[:section_start].rstrip() + "\n\n" + self.text[section_end:].lstrip()
+        # Remove only the machine block. The heading and any human notes in
+        # the surrounding section are user content and must remain untouched.
+        updated = self.text[:match.start()] + self.text[match.end():]
         # Replace the legacy state and add its new record in one atomic write.
         if legacy_id not in self.entries:
             heading = re.search(r"(?m)^##\s+Ark 生成记录\s*$", updated)
@@ -147,7 +171,7 @@ class MarkdownLedger:
                 updated = updated[:insertion].rstrip() + "\n\n" + rendered + "\n\n" + updated[insertion:].lstrip()
             else:
                 updated = updated.rstrip() + "\n\n## Ark 生成记录\n\n" + rendered + "\n"
-        atomic_write(self.path, updated)
+        atomic_write(self.path, updated, expected_bytes=self.text.encode("utf-8"))
         self.text = updated
         self._parse()
 
@@ -162,10 +186,27 @@ class MarkdownLedger:
     def _parse(self):
         self.entries = {}
         starts = list(START_RE.finditer(self.text))
-        end_markers = re.findall(r"<!-- ARKCLI_GENERATION:[0-9a-f-]+:END -->", self.text)
+        all_markers = re.findall(r"<!-- ARKCLI_GENERATION:[^>]* -->", self.text)
+        marker_re = re.compile(r"<!-- ARKCLI_GENERATION:([0-9a-f-]+):(START|END) -->")
+        markers = list(marker_re.finditer(self.text))
+        if len(all_markers) != len(markers):
+            raise RuntimeError(f"Malformed generation markers in {self.path}")
+        marker_stack = []
+        end_markers = []
+        for marker in markers:
+            marker_id, edge = marker.groups()
+            if edge == "START":
+                marker_stack.append(marker_id)
+            else:
+                end_markers.append(marker_id)
+                if not marker_stack or marker_stack.pop() != marker_id:
+                    raise RuntimeError(f"Nested or mismatched generation markers in {self.path}")
+        if marker_stack:
+            raise RuntimeError(f"Unclosed generation markers in {self.path}")
         if len(starts) != len(end_markers):
             raise RuntimeError(f"Unbalanced generation record markers in {self.path}")
         seen = set()
+        seen_tasks = {}
         for match in reversed(starts):
             entry_id = match.group(1)
             if entry_id in seen:
@@ -175,17 +216,31 @@ class MarkdownLedger:
             end = self.text.find(end_tag, match.end())
             if end < 0:
                 raise RuntimeError(f"Unclosed generation record {entry_id} in {self.path}")
-            raw_start = self.text.find("<!-- ARKCLI_DATA:", match.end(), end)
+            data_markers = list(re.finditer(r"<!-- ARKCLI_DATA:[^>]* -->", self.text[match.end():end]))
+            if len(data_markers) != 1:
+                raise RuntimeError(f"Expected exactly one machine-data record for generation {entry_id}")
+            raw_start = match.end() + data_markers[0].start()
             raw_end = self.text.find(" -->", raw_start, end) if raw_start >= 0 else -1
             if raw_start < 0 or raw_end < 0:
                 raise RuntimeError(f"Missing machine data for generation record {entry_id}")
             payload = self.text[raw_start + len("<!-- ARKCLI_DATA:"):raw_end]
             try:
-                entry = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")).decode("utf-8"))
+                packed = base64.b64decode(payload.encode("ascii"), altchars=b"-_", validate=True)
+                entry = json.loads(packed.decode("utf-8"))
             except Exception as exc:
                 raise RuntimeError(f"Corrupt machine data for generation record {entry_id}: {exc}")
             if not isinstance(entry, dict) or entry.get("record_id") != entry_id:
                 raise RuntimeError(f"Generation record ID mismatch: {entry_id}")
+            if not isinstance(entry.get("status"), str) or not isinstance(entry.get("request"), (dict, type(None))) or not isinstance(entry.get("response"), (dict, type(None))):
+                raise RuntimeError(f"Invalid generation record fields: {entry_id}")
+            saved_files = entry.get("saved_files", [])
+            if not isinstance(saved_files, list) or any(not isinstance(path, str) for path in saved_files):
+                raise RuntimeError(f"Invalid saved_files in generation record: {entry_id}")
+            task_id = entry.get("task_id")
+            if task_id is not None:
+                if str(task_id) in seen_tasks:
+                    raise RuntimeError(f"Duplicate task ID {task_id} in records {seen_tasks[str(task_id)]} and {entry_id}")
+                seen_tasks[str(task_id)] = entry_id
             block_start = match.start()
             block_end = end + len(end_tag)
             self.entries[entry_id] = {"entry": entry, "start": block_start, "end": block_end}
@@ -218,7 +273,8 @@ class MarkdownLedger:
         rendered = self._render(entry)
         # Reload immediately before replacement so edits made while Ark is
         # running (especially the current prompt) are retained.
-        self.text = self.path.read_text(encoding="utf-8")
+        expected_bytes = self.path.read_bytes()
+        self.text = expected_bytes.decode("utf-8")
         self._parse()
         item = self.entries.get(entry["record_id"])
         if item:
@@ -231,7 +287,7 @@ class MarkdownLedger:
                 self.text = self.text[:insertion].rstrip() + "\n\n" + rendered + "\n\n" + self.text[insertion:].lstrip()
             else:
                 self.text = self.text.rstrip() + "\n\n## Ark 生成记录\n\n" + rendered + "\n"
-        atomic_write(self.path, self.text)
+        atomic_write(self.path, self.text, expected_bytes=expected_bytes)
         self._parse()
 
     def find_task(self, task_id):
@@ -307,10 +363,22 @@ def invoke(action, body, env):
             win_env = env.copy()
             win_env["ARKCLI_FILM_EXECUTABLE"] = cli
             win_env["ARKCLI_FILM_ACTION"] = action
-            win_env["ARKCLI_FILM_PARAMS"] = raw
-            command = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $ErrorActionPreference='Stop'; & $env:ARKCLI_FILM_EXECUTABLE api $env:ARKCLI_FILM_ACTION --params $env:ARKCLI_FILM_PARAMS --format json; exit $LASTEXITCODE"
-            proc = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], capture_output=True,
-                                  text=True, encoding="utf-8", errors="strict", env=win_env, check=False)
+            params_file = Path(tempfile.gettempdir()) / ("arkcli-film-" + uuid.uuid4().hex + ".json")
+            params_file.write_bytes(raw.encode("utf-8"))
+            win_env["ARKCLI_FILM_PARAMS_FILE"] = str(params_file)
+            command = ("[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); "
+                       "$ErrorActionPreference='Stop'; "
+                       "$params = [System.IO.File]::ReadAllText($env:ARKCLI_FILM_PARAMS_FILE, [System.Text.Encoding]::UTF8); "
+                       "& $env:ARKCLI_FILM_EXECUTABLE api $env:ARKCLI_FILM_ACTION --params $params --format json; "
+                       "exit $LASTEXITCODE")
+            try:
+                proc = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], capture_output=True,
+                                      text=True, encoding="utf-8", errors="strict", env=win_env, check=False)
+            finally:
+                try:
+                    params_file.unlink()
+                except FileNotFoundError:
+                    pass
         else:
             proc = subprocess.run([cli, "api", action, "--params", raw, "--format", "json"], capture_output=True,
                                   text=True, encoding="utf-8", errors="strict", env=env, check=False)
@@ -334,13 +402,11 @@ def download(url, dest):
     request = urllib.request.Request(url, method="GET")
     with urllib.request.urlopen(request, timeout=120) as response:
         payload = response.read()
-    temp = dest.with_name(dest.name + ".tmp")
-    temp.write_bytes(payload)
-    os.replace(str(temp), str(dest))
+    atomic_write_bytes(dest, payload)
     return len(payload)
 
 
-def save_image_outputs(data, stem, folder, requested_format):
+def save_image_outputs(data, stem, folder, requested_format, entry=None):
     saved = []
     outputs = first_value(data, "data")
     if not isinstance(outputs, list):
@@ -353,13 +419,16 @@ def save_image_outputs(data, stem, folder, requested_format):
             continue
         ext = str(obj.get("output_format") or requested_format or "png").lower()
         ext = "jpg" if ext == "jpeg" else ext
+        if ext not in ("png", "jpg", "webp"):
+            raise RuntimeError(f"Unsupported or unsafe image output extension: {ext}")
         dest = folder / (stem + ("." if not saved else f"-{len(saved)+1:02d}.") + ext)
         if isinstance(raw, str):
-            dest.parent.mkdir(parents=True, exist_ok=True)
-            dest.write_bytes(base64.b64decode(raw, validate=True))
+            atomic_write_bytes(dest, base64.b64decode(raw, validate=True))
         else:
             download(url, dest)
         saved.append(str(dest))
+        if entry is not None:
+            entry["saved_files"] = list(saved)
     return saved
 
 
@@ -369,12 +438,14 @@ def download_video_result(entry, task_data, project, request_path, kind):
     tail_url = first_value(task_data, "last_frame_url")
     if not video_url:
         raise RuntimeError("Task succeeded but no video_url was returned.")
+    if entry.get("return_last_frame") and not tail_url:
+        raise RuntimeError("Task succeeded but the requested last_frame_url was not returned.")
+    entry["saved_files"] = []
     video_dir = (project / "video") if request_path.parent.name.lower() in ("视频", "video") else request_path.parent
     dest = video_dir / (request_path.stem + ".mp4")
     download(video_url, dest)
     saved.append(str(dest))
-    if entry.get("return_last_frame") and not tail_url:
-        raise RuntimeError("Task succeeded but the requested last_frame_url was not returned.")
+    entry["saved_files"] = list(saved)
     if entry.get("return_last_frame") and tail_url:
         reference_root = project / "参考图"
         if not reference_root.exists() and (project / "reference-images").exists():
@@ -382,15 +453,27 @@ def download_video_result(entry, task_data, project, request_path, kind):
         relay = reference_root / "relay"
         jpg = relay / (request_path.stem + "-L-source.jpg")
         download(tail_url, jpg)
+        saved.append(str(jpg))
+        entry["saved_files"] = list(saved)
         try:
             from PIL import Image
             png = relay / (request_path.stem + "-L.png")
-            with Image.open(jpg) as image:
-                image.convert("RGB").save(png, format="PNG")
+            temp_png = png.with_name(png.name + ".tmp-" + uuid.uuid4().hex)
+            try:
+                with Image.open(jpg) as image:
+                    image.convert("RGB").save(temp_png, format="PNG")
+                os.replace(str(temp_png), str(png))
+            finally:
+                try:
+                    temp_png.unlink()
+                except FileNotFoundError:
+                    pass
             jpg.unlink()
+            saved.pop()
             saved.append(str(png))
         except ImportError:
-            saved.append(str(jpg))
+            pass
+        entry["saved_files"] = list(saved)
     return saved
 
 
@@ -403,6 +486,7 @@ def query_task(task_id, env, entry, ledger, project, request_path):
         ledger.save(entry)
         return entry
     entry["response"] = {"submit_response": entry.get("response", {}).get("submit_response"), "task_query": data}
+    entry.pop("error", None)
     status = first_value(data, "status")
     if status in ("succeeded", "failed", "cancelled"):
         entry["status"] = status
@@ -411,6 +495,7 @@ def query_task(task_id, env, entry, ledger, project, request_path):
             try:
                 entry["saved_files"] = download_video_result(entry, data, project, request_path, "video")
                 entry["status"] = "completed"
+                entry.pop("error", None)
             except Exception as exc:
                 entry["status"] = "download_failed"
                 entry["error"] = str(exc)
@@ -420,6 +505,19 @@ def query_task(task_id, env, entry, ledger, project, request_path):
         entry["status"] = "unknown_or_running"
     ledger.save(entry)
     return entry
+
+
+def task_exit_code(status):
+    if status == "completed":
+        return 0
+    if status in ("failed", "cancelled", "download_failed"):
+        return 1
+    return 2
+
+
+def outputs_exist(entry):
+    paths = entry.get("saved_files")
+    return isinstance(paths, list) and bool(paths) and all(Path(path).is_file() for path in paths)
 
 
 def main():
@@ -454,8 +552,6 @@ def main():
         print("OFFLINE PREVIEW ONLY; no Ark CLI/API call or output download made.")
         return 0
 
-    if shutil.which("arkcli") is None and shutil.which("arkcli.cmd") is None:
-        parser.error("arkcli/arkcli.cmd was not found on PATH")
     if not args.resume_task and not args.resume_record and (not request_path or not args.kind):
         parser.error("request_json and --kind are required for a new generation")
     try:
@@ -473,34 +569,63 @@ def main():
 
     try:
         with MarkdownLedger(markdown) as ledger:
+            legacy_candidates = set()
+            if request_path:
+                legacy_candidates.add(request_path.with_name(request_path.stem + ".execution.json"))
+            legacy_candidates.add(markdown.with_name(markdown.stem + ".execution.json"))
+            if args.resume_task:
+                for candidate in markdown.parent.glob("*.execution.json"):
+                    try:
+                        candidate_data = json.loads(candidate.read_text(encoding="utf-8"))
+                    except (OSError, ValueError, UnicodeDecodeError):
+                        continue
+                    if isinstance(candidate_data, dict) and str(candidate_data.get("task_id")) == str(args.resume_task):
+                        legacy_candidates.add(candidate)
+            for item in ledger.entries.values():
+                recorded = item["entry"].get("request_file")
+                if recorded:
+                    old_request = Path(recorded)
+                    legacy_candidates.add(old_request.with_name(old_request.stem + ".execution.json"))
+            for legacy_path in legacy_candidates:
+                ledger.migrate_legacy_file(legacy_path)
+
             if args.resume_task:
                 entry = ledger.find_task(args.resume_task)
                 if not entry:
                     raise RuntimeError(f"task ID {args.resume_task} is not recorded in {markdown}; refusing untracked query")
-                if entry.get("status") in ("completed", "failed", "cancelled"):
+                if entry.get("status") == "completed" and outputs_exist(entry):
                     print(json.dumps(entry, ensure_ascii=False, indent=2))
-                    return 0 if entry["status"] == "completed" else 1
-                recorded_request = request_path or (Path(entry["request_file"]) if entry.get("request_file") else None)
+                    return 0
+                if entry.get("status") in ("failed", "cancelled"):
+                    print(json.dumps(entry, ensure_ascii=False, indent=2))
+                    return 1
+                if shutil.which("arkcli") is None and shutil.which("arkcli.cmd") is None:
+                    raise RuntimeError("arkcli/arkcli.cmd was not found on PATH; recorded task is still nonterminal")
+                recorded_request = Path(entry["request_file"]) if entry.get("request_file") else request_path
                 if recorded_request is None:
                     raise RuntimeError("record has no request_file; supply the original request_json path to resume safely")
                 if not args.project_root and entry.get("project_root"):
                     project = Path(entry["project_root"])
                 result = query_task(args.resume_task, env, entry, ledger, project, recorded_request)
                 print(json.dumps(result, ensure_ascii=False, indent=2))
-                return 0 if result["status"] in ("completed", "failed", "cancelled") else 2
+                return task_exit_code(result["status"])
             if args.resume_record:
                 entry = ledger.entries.get(args.resume_record, {}).get("entry")
                 if not entry:
                     raise RuntimeError(f"generation record {args.resume_record} was not found in {markdown}")
                 if entry.get("kind") != "image" or not entry.get("response", {}).get("submit_response"):
                     raise RuntimeError("record has no recoverable image response; inspect the Ark result before considering another generation")
-                if entry.get("status") == "completed":
+                if entry.get("status") == "completed" and outputs_exist(entry):
                     print(json.dumps(entry, ensure_ascii=False, indent=2))
                     return 0
-                image_request = Path(entry["request_file"])
+                image_request_path = entry.get("request_file") or (str(request_path) if request_path else None)
+                if not image_request_path:
+                    raise RuntimeError("record has no request_file; supply the original request JSON path to recover image output")
+                image_request = Path(image_request_path)
+                entry["saved_files"] = []
                 try:
                     saved = save_image_outputs(entry["response"]["submit_response"], image_request.stem, image_request.parent,
-                                               entry.get("request", {}).get("output_format", "png"))
+                                               entry.get("request", {}).get("output_format", "png"), entry)
                     if not saved:
                         raise RuntimeError("recorded response contains no recognized image data[].url/b64_json")
                     entry["saved_files"] = saved
@@ -515,12 +640,12 @@ def main():
                 print(json.dumps(entry, ensure_ascii=False, indent=2))
                 return 0
 
-            if request_path:
-                ledger.migrate_legacy_file(request_path.with_name(request_path.stem + ".execution.json"))
-
             active = ledger.latest_active()
             if active:
                 raise RuntimeError(f"previous task may still be active ({active.get('status')}, task_id={active.get('task_id')}); resume it before submitting another generation")
+
+            if shutil.which("arkcli") is None and shutil.which("arkcli.cmd") is None:
+                raise RuntimeError("arkcli/arkcli.cmd was not found on PATH")
 
             digest = json_hash(body)
             duplicate = next((item["entry"] for item in ledger.entries.values()
@@ -551,7 +676,7 @@ def main():
                 ledger.save(entry)
                 if args.kind == "image":
                     try:
-                        saved = save_image_outputs(submit, request_path.stem, request_path.parent, body.get("output_format", "png"))
+                        saved = save_image_outputs(submit, request_path.stem, request_path.parent, body.get("output_format", "png"), entry)
                         if not saved:
                             raise RuntimeError("no recognized image data[].url/b64_json returned")
                         entry["saved_files"] = saved

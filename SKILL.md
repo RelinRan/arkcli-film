@@ -15,7 +15,7 @@ description: 开发、编辑和返修微短剧剧本，设计导演方案与分�
 
 剧情中出现的角色、服装、场景、道具、武器、机械、动物、动作、特效、声音记录在项目文件夹 assets/ 下的 character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md。资产文字按 Seedream/Seedance 提示词的写法描述，每个条目标注出场的集数和场次。资产与正文互相依存：任何一处修改，都要在同一次改动内同步另一处，交付前做双向核对。Seedance 生成视频不加入主题音乐和 BGM，配乐不写入提示词和请求 JSON，只可作为后期建议记录。详见 references/assets.md。
 
-所有项目 Markdown（尤其 assets/*.md）统一以 UTF-8 无 BOM 写入；写完严格按 UTF-8 回读并校对中文。禁止使用系统默认代码页或有损终端管道。若发现字面问号替代或乱码，先找版本历史/备份/权威原稿；问号替代无法逆向恢复，禁止凭猜测覆盖。详见 references/assets.md。
+所有项目 Markdown（尤其 assets/*.md）统一以 UTF-8 无 BOM 写入；写完严格按 UTF-8 回读并校对中文。优先先写 UTF-8 源文件，再用 scripts/write_utf8_markdown.py 校验并落盘；禁止使用系统默认代码页或有损终端管道。若发现字面问号替代或乱码，先找版本历史/备份/权威原稿；问号替代无法逆向恢复，禁止凭猜测覆盖。详见 references/assets.md。
 
 分镜详见 references/storyboard.md。每次写角色图片提示词，先读 references/seedream-character-image-guide.md；图片和视频提示词完成后按 references/policy.md 自检，并在交付前修正不符合项。
 
