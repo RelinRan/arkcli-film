@@ -21,7 +21,7 @@ Ark/Seedream/Seedance 官方文档快照保存在 references/official/，检索�
 
 项目目录约定、封面规格见 references/deliverables.md。新项目建议使用 novel/、screenplay/、settings/、storyboard/、assets/、参考图/{character,costume,scene,props,weapons,machines,animals,relay}/、video/、creator-center/、evidence/、editing/、scripts/、tones/。参考图/ 的七类静态资产子目录与 assets/ 下的同名资产 md 对应，relay/ 存放接力帧。此处目录及 EP 命名是通用示例；先读取项目 AGENTS.md 和用户当前要求，按其指定路径、编号和现存资产工作，不覆盖旧稿或擅自迁移。
 
-分镜文档按 EP001-S001-001.md 命名，含 Seedance 请求参数表和生成结果记录表；图片提示词文档与图片同名，置于参考图对应子目录，含 Seedream 请求参数表和生成结果记录表。中文参数说明留在 Markdown；API body 只含当前模型 schema 支持的原生字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的参考图/类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP001-S001.mp4、EP001-S001-F/L/K.png 仅为通用示例，编号沿用剧本场景标题，L 只在生成后存在。响应保存同基名.response.json。
+分镜文档按 EP001-S001-001.md 命名，图片提示词文档与图片同名，置于参考图对应子目录。图片和视频 Markdown 的生成留痕均严格按“对应的全部提示词内容 → Ark 请求内容记录表 → Ark 响应内容记录表”排列；提示词须完整记录实际提交的全部文本，请求表记录实际发送的原生字段和值，响应表记录 Ark 实际返回字段和值，不得用摘要替代或虚构。中文参数说明留在 Markdown；API body 只含当前模型 schema 支持的原生字段。不得加入本地路径、voice_id、审核状态等非 API 参数。图片在项目根目录下的参考图/类别目录，视频在 video/，成片及接力帧命名遵循项目 AGENTS.md 和用户当前规范；EP001-S001.mp4、EP001-S001-F/L/K.png 仅为通用示例，编号沿用剧本场景标题，L 只在生成后存在。完整 CLI 响应仍保存同基名.response.json 供追溯。
 
 唯一通用执行器 scripts/ark_film_generate.py 可复制到项目 scripts/，原样传递编辑后的完整 JSON 给 Ark CLI，不静默丢字段。默认只做离线校验和预览；实际图片或视频 API 调用必须先取得用户对该次生成的明确确认，并加 --confirm。提示词编写授权不等于媒体生成授权。不得为技能验证提交生成任务。
 
