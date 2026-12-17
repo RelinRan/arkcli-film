@@ -191,7 +191,7 @@ See [references/screenplay.md](references/screenplay.md) (Chinese).
 
 ### Asset library
 
-Anything that appears in the picture or the sound and must stay consistent across scenes is described in text during screenwriting and stored in the project's `assets/` folder.
+After the screenplay is complete and its story facts are locked, the director documents recurring visual and audio elements in the project's `assets/` folder. Each applicable entry includes a detailed Seedream reference-image description and a separate detailed Seedance description for later shot prompts, both checked against current platform prompt rules and policy requirements.
 
 | File | Contents |
 |---|---|
@@ -206,7 +206,7 @@ Anything that appears in the picture or the sound and must stay consistent acros
 | `effects.md` | Sparks, smoke, breakage; practical or post-production |
 | `sound.md` | Ambient and action sounds such as rain or explosions |
 
-- **Entries**: each asset has one entry with its category and state, the scenes it appears in, a description, and a note on changes. The description is written the way a Seedream/Seedance prompt is written and covers only what a camera can record or a microphone can capture. Storyboards and prompts reuse the visible features and the state applicable to the current shot.
+- **Entries**: each asset has one entry with its category and state, the scenes it appears in, a description, and a note on changes. Keep the Seedream reference-image description separate from the Seedance video description; make each detailed enough for its intended generation and cover only what a camera can record or a microphone can capture. Storyboards reuse the visible features and state applicable to the current shot.
 - **File encoding**: project Markdown, especially `assets/*.md`, uses UTF-8 without a BOM. Read each write back as strict UTF-8 and check the Chinese text. If literal question marks or garbled text appear, recover from an authoritative source or backup; re-encoding cannot restore text already replaced with `?`. See [references/assets.md](references/assets.md).
 - For file-based authoring, stage the complete document in a UTF-8 source file and write it with `python scripts/write_utf8_markdown.py source.md assets/character.md`. The helper rejects invalid UTF-8, a BOM, replacement characters, and suspicious runs of question marks unless explicitly overridden.
 - **Sync with the screenplay**: an entry's scene list matches the scene numbers in the screenplay's scene headings. When the screenplay adds a character, prop, or scene, or when an asset's appearance or state changes, the other side is updated in the same edit, and a two-way check is run before delivery.
@@ -234,7 +234,7 @@ Prepare image and video prompts from the actual story, approved character and as
 - **Character image prompts**: The project's visual baseline and character settings are read first, then the prompt is written for its purpose: model sheet, expression sheet, action sheet, costume detail, or video still. Appearance descriptions preserve the character's stable features and the applicable costume/state, and a prompt that uses reference images states what is referenced and what must stay unchanged.
 - **Image prompts**: describe composition, character or object identity, materials, lighting, and view requirements, with an aspect ratio that matches the target video.
 - **Video prompts**: describe visible events in time order: performance, camera movement, the role of each reference asset, the speaker of each line, and location-based sound. A shot with dialogue must have dialogue audio; a shot without dialogue keeps ambient or action sound. Appearance and sound descriptions come from the asset library, and theme music and BGM are not added.
-- **Pronunciation and voice**: Keep one approved, fixed-speaker voice sample per character in `$project/tones/character-name.mp3` and reuse it for every shot. Maintain `tones/tones.md` with `character | speaker_id | voice_spec | tone_path | note`; use `note` for maintenance details only, not prompt binding or API fields. Prompts must match `voice_spec` and explicitly bind every spoken line to its character and audio index in `content` order, saying to use only the audio tone and not its content or dialogue. Add state-specific samples only when needed and approved, then reuse them by state rather than regenerating per shot. Submit samples as `audio_url` content with role `reference_audio` only when the selected model schema supports it.
+- **Pronunciation and voice**: Keep one approved, fixed-speaker voice sample per character in `$project/tones/character-name.mp3` and reuse it for every shot. Maintain `tones/tones.md` with `character | speaker_id | voice_spec | tone_path | note (source/version/confirmation)`; use `note` for sample source, version, and audition confirmation, not prompt binding or API fields. Prompts must match `voice_spec` and explicitly bind every spoken line to its character and audio index in `content` order, saying to use only the audio tone and not its content or dialogue. Add state-specific samples only when needed and approved, then reuse them by state rather than regenerating per shot. Submit samples as `audio_url` content with role `reference_audio` only when the selected model schema supports it.
 - **Input eligibility and result retention**: Check reference media eligibility, source requirements, task ID lifetime, and output URL lifetime against the actual model and current Ark docs; do not assume a general rule from an offline snapshot. Query tasks and download generated files promptly instead of treating temporary URLs as an archive.
 - **Frame handoff and audio**: First-frame/first-and-last-frame video tasks are mutually exclusive with omni-reference tasks containing reference audio. If both continuity and voice reference are required, pass the approved tail frame as an ordinary reference image and state “the first frame is image N,” accepting weaker first-frame consistency. For strict first-frame matching, use `first_frame` and produce dialogue in post. Verify audio count, duration, format, and size against the actual model ID, current Ark documentation, and schema before each generation; offline snapshots alone do not establish current limits.
 - **Subtitles**: Seedance video must contain no generated or burned-in subtitles, dialogue text, titles, or other overlay text. Create subtitles separately in post from the locked screenplay.
@@ -291,15 +291,17 @@ See [references/deliverables.md](references/deliverables.md) (Chinese).
 
 ### Typical production flow
 
-1. Write or revise the screenplay, lock story facts and episode duration, and keep character, costume, scene, prop, action, and sound baselines in `assets/` synchronized.
-2. Design dramatic beats, staging, screen geography, camera paths, and handoffs before splitting the scene into timed shots with opening/ending states and sound ownership.
-3. Cross-check the screenplay, assets, and storyboard, then freeze the asset states and stable IDs needed by this batch of shots.
-4. Generate a fixed-speaker sample for each character from the approved character attributes, review it, and register it in `tones/tones.md`; reuse the approved file across shots.
-5. Generate and review character baseline images first, then create costume, scene, and prop references as needed. Unapproved images are not treated as locked references for video.
-6. Write Seedance prompts and native request JSON from the approved storyboard, assets, and references; verify reference binding, audio order, handoff mode, input eligibility and the no-subtitles requirement against current official rules, and confirm rights.
+1. Complete and lock the screenplay, story facts, and episode duration.
+2. Have the director write the required asset Markdown from the locked screenplay. Provide separate, detailed Seedream reference-image and Seedance video descriptions that follow current prompt rules and policy requirements.
+3. Generate reference images from the asset Markdown, review them, and mark approved images as the visual baselines for video.
+4. Generate each character's fixed voice sample MP3 from the asset voice description using an Ark-supported TTS model enabled for the current identity; verify its current model ID and schema first; review the sample and register the character-to-file binding, speaker information, and stable voice description in `tones/tones.md`.
+5. After the references and voice bindings are approved, write the shot-by-shot storyboard Markdown from the screenplay and assets. Make each Seedance prompt detailed, temporally ordered, executable within the shot duration, and compliant with current prompt rules and policy requirements.
+6. Once reference images, voice bindings, and storyboard are complete, cross-check IDs, states, source lines, reference bindings, audio order, handoff mode, and current model input eligibility.
 7. Preview offline and complete the hit-rate preflight for current model schema, inputs, continuity, timing, policy, and open issues. Fix hard blockers before submission.
 8. Confirm each specific generation, inspect the actual media, and make the smallest root-cause revision. Keep one current prompt and one table per generation in each Markdown record.
 9. Assemble approved shot media in post, finish sound and subtitles, preserve required labels, export the master, and review the complete deliverable.
+
+Do not start a dependent stage before its inputs are complete and approved. When an upstream fact or asset changes, update its source document and recheck all affected references, voice bindings, and storyboard prompts before video generation.
 
 ## License and third-party material
 
