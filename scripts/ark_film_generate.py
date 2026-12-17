@@ -1,233 +1,596 @@
 #!/usr/bin/env python3
-"""Forward native Ark image/video JSON bodies; default mode is offline preview."""
-import argparse, base64, hashlib, importlib.util, json, os, re, shutil, subprocess, sys, time, urllib.request
+"""Forward native Ark image/video JSON bodies and keep generation ledgers in Markdown."""
+import argparse
+import base64
+import hashlib
+import html
+import importlib.util
+import json
+import os
+import re
+import shutil
+import subprocess
+import sys
+import time
+import urllib.request
+import uuid
 from datetime import datetime, timezone
 from pathlib import Path
 
-CREATE={"image":"arkruntime.generate_images","video":"arkruntime.create_content_generation_task"}
-QUERY="arkruntime.get_content_generation_task"
-STATE_START="<!-- ARKCLI_EXECUTION_STATE:START -->"
-STATE_END="<!-- ARKCLI_EXECUTION_STATE:END -->"
+CREATE = {"image": "arkruntime.generate_images", "video": "arkruntime.create_content_generation_task"}
+QUERY = "arkruntime.get_content_generation_task"
+START_RE = re.compile(r"<!-- ARKCLI_GENERATION:([0-9a-f-]+):START -->")
+STATE_START = "<!-- ARKCLI_EXECUTION_STATE:START -->"
+STATE_END = "<!-- ARKCLI_EXECUTION_STATE:END -->"
 
-def load_execution(markdown, legacy_path):
-    text=markdown.read_text(encoding="utf-8")
-    start_count=text.count(STATE_START); end_count=text.count(STATE_END)
-    if start_count != end_count or start_count > 1:
-        raise ValueError(f"Duplicate or unbalanced execution-state markers in {markdown}")
-    pattern=re.compile(re.escape(STATE_START)+r"\s*```json\s*(.*?)\s*```\s*"+re.escape(STATE_END),re.S)
-    match=pattern.search(text)
-    if start_count and not match:
-        raise ValueError(f"Malformed execution-state block in {markdown}")
-    current=json.loads(match.group(1)) if match else None
-    if current is not None and (not isinstance(current,dict) or not isinstance(current.get("status"),str)):
-        raise ValueError(f"Invalid current execution state in {markdown}")
-    legacy=json.loads(legacy_path.read_text(encoding="utf-8")) if legacy_path.exists() else None
-    if legacy is not None and current is not None and legacy != current:
-        raise ValueError(f"Conflicting legacy and Markdown execution records; resolve manually: {legacy_path}")
-    return text,pattern,current or legacy
 
-def save_execution(markdown, legacy_path, text, pattern, state):
-    latest=markdown.read_text(encoding="utf-8")
-    if latest.count(STATE_START) != latest.count(STATE_END) or latest.count(STATE_START) > 1:
-        raise ValueError(f"Duplicate or unbalanced execution-state markers in {markdown}")
-    match=pattern.search(latest)
-    if latest.count(STATE_START) and not match:
-        raise ValueError(f"Malformed execution-state block in {markdown}")
-    block=STATE_START+"\n```json\n"+json.dumps(state,ensure_ascii=False,indent=2)+"\n```\n"+STATE_END
-    updated=pattern.sub(lambda _:block,latest,count=1) if match else latest.rstrip()+"\n\n## Ark \u6267\u884c\u72b6\u6001\n\n"+block+"\n"
-    temp=markdown.with_name(markdown.name+".tmp")
-    with temp.open("w",encoding="utf-8",newline="") as f: f.write(updated)
-    os.replace(str(temp),str(markdown))
-    if legacy_path.exists(): legacy_path.unlink()
-    return updated,pattern
+def json_hash(value):
+    canonical = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
+    return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
+
+
+def now():
+    return datetime.now(timezone.utc).isoformat()
+
+
+def atomic_write(path, content):
+    temp = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
+    with temp.open("w", encoding="utf-8", newline="") as stream:
+        stream.write(content)
+        stream.flush()
+        os.fsync(stream.fileno())
+    os.replace(str(temp), str(path))
+
+
+class MarkdownLedger:
+    def __init__(self, path):
+        self.path = path
+        self.lock_path = path.with_name(path.name + ".arkcli.lock")
+        self.lock_fd = None
+        self.text = ""
+        self.entries = {}
+
+    def __enter__(self):
+        try:
+            self.lock_fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            os.write(self.lock_fd, (str(os.getpid()) + " " + now()).encode("utf-8"))
+        except FileExistsError:
+            self._remove_dead_lock()
+            try:
+                self.lock_fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+                os.write(self.lock_fd, (str(os.getpid()) + " " + now()).encode("utf-8"))
+            except FileExistsError:
+                raise RuntimeError(f"Markdown is locked by another generation process: {self.lock_path}")
+        try:
+            self.text = self.path.read_text(encoding="utf-8")
+            self._parse()
+            self._migrate_legacy_state()
+        except Exception:
+            self.__exit__(None, None, None)
+            raise
+        return self
+
+    def _remove_dead_lock(self):
+        try:
+            fields = self.lock_path.read_text(encoding="utf-8").split()
+            pid = int(fields[0])
+        except (FileNotFoundError, ValueError, IndexError):
+            return
+        dead = False
+        if os.name == "nt":
+            import ctypes
+            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+            handle = kernel32.OpenProcess(0x1000, False, pid)
+            if handle:
+                kernel32.CloseHandle(handle)
+            else:
+                dead = ctypes.get_last_error() == 87
+        else:
+            try:
+                os.kill(pid, 0)
+            except ProcessLookupError:
+                dead = True
+            except (PermissionError, OSError):
+                dead = False
+        if dead:
+            try:
+                self.lock_path.unlink()
+            except FileNotFoundError:
+                pass
+
+    def _migrate_legacy_state(self):
+        starts, ends = self.text.count(STATE_START), self.text.count(STATE_END)
+        if starts != ends or starts > 1:
+            raise RuntimeError(f"Duplicate or unbalanced legacy execution-state markers in {self.path}")
+        if not starts:
+            return
+        match = re.search(re.escape(STATE_START) + r"\s*```json\s*(.*?)\s*```\s*" + re.escape(STATE_END), self.text, re.S)
+        if not match:
+            raise RuntimeError(f"Malformed legacy execution-state block in {self.path}")
+        try:
+            old = json.loads(match.group(1))
+        except Exception as exc:
+            raise RuntimeError(f"Invalid legacy execution-state JSON: {exc}")
+        if not isinstance(old, dict):
+            raise RuntimeError("Legacy execution-state JSON must be an object")
+        legacy_id = str(uuid.uuid5(uuid.NAMESPACE_URL, str(self.path.resolve()) + str(old.get("request_sha256", "legacy"))))
+        if legacy_id not in self.entries:
+            entry = {
+                "record_id": legacy_id,
+                "generation_number": "legacy",
+                "created_at": old.get("timestamp_utc", now()),
+                "kind": old.get("kind", "unknown"),
+                "request_sha256": old.get("request_sha256"),
+                "task_id": old.get("task_id"),
+                "request": {"legacy_note": "Request body was not present in the old execution-state block."},
+                "response": {"legacy_note": "Response body was not present in the old execution-state block."},
+                "status": old.get("status", "legacy_unknown"),
+                "legacy": True,
+            }
+        else:
+            entry = self.entries[legacy_id]["entry"]
+        section = re.search(r"(?m)^##\s+Ark 执行状态\s*$", self.text)
+        section_start = section.start() if section else match.start()
+        if section:
+            next_heading = re.search(r"(?m)^##\s+", self.text[section.end():])
+            section_end = section.end() + (next_heading.start() if next_heading else len(self.text) - section.end())
+        else:
+            section_end = match.end()
+        updated = self.text[:section_start].rstrip() + "\n\n" + self.text[section_end:].lstrip()
+        # Replace the legacy state and add its new record in one atomic write.
+        if legacy_id not in self.entries:
+            heading = re.search(r"(?m)^##\s+Ark 生成记录\s*$", updated)
+            rendered = self._render(entry)
+            if heading:
+                next_heading = re.search(r"(?m)^##\s+", updated[heading.end():])
+                insertion = heading.end() + (next_heading.start() if next_heading else len(updated) - heading.end())
+                updated = updated[:insertion].rstrip() + "\n\n" + rendered + "\n\n" + updated[insertion:].lstrip()
+            else:
+                updated = updated.rstrip() + "\n\n## Ark 生成记录\n\n" + rendered + "\n"
+        atomic_write(self.path, updated)
+        self.text = updated
+        self._parse()
+
+    def __exit__(self, *_):
+        if self.lock_fd is not None:
+            os.close(self.lock_fd)
+        try:
+            self.lock_path.unlink()
+        except FileNotFoundError:
+            pass
+
+    def _parse(self):
+        self.entries = {}
+        starts = list(START_RE.finditer(self.text))
+        end_markers = re.findall(r"<!-- ARKCLI_GENERATION:[0-9a-f-]+:END -->", self.text)
+        if len(starts) != len(end_markers):
+            raise RuntimeError(f"Unbalanced generation record markers in {self.path}")
+        seen = set()
+        for match in reversed(starts):
+            entry_id = match.group(1)
+            if entry_id in seen:
+                raise RuntimeError(f"Duplicate generation record ID {entry_id} in {self.path}")
+            seen.add(entry_id)
+            end_tag = f"<!-- ARKCLI_GENERATION:{entry_id}:END -->"
+            end = self.text.find(end_tag, match.end())
+            if end < 0:
+                raise RuntimeError(f"Unclosed generation record {entry_id} in {self.path}")
+            raw_start = self.text.find("<!-- ARKCLI_DATA:", match.end(), end)
+            raw_end = self.text.find(" -->", raw_start, end) if raw_start >= 0 else -1
+            if raw_start < 0 or raw_end < 0:
+                raise RuntimeError(f"Missing machine data for generation record {entry_id}")
+            payload = self.text[raw_start + len("<!-- ARKCLI_DATA:"):raw_end]
+            try:
+                entry = json.loads(base64.urlsafe_b64decode(payload.encode("ascii")).decode("utf-8"))
+            except Exception as exc:
+                raise RuntimeError(f"Corrupt machine data for generation record {entry_id}: {exc}")
+            if not isinstance(entry, dict) or entry.get("record_id") != entry_id:
+                raise RuntimeError(f"Generation record ID mismatch: {entry_id}")
+            block_start = match.start()
+            block_end = end + len(end_tag)
+            self.entries[entry_id] = {"entry": entry, "start": block_start, "end": block_end}
+
+    def _render(self, entry):
+        record_id = entry["record_id"]
+        payload = base64.urlsafe_b64encode(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).decode("ascii")
+        esc = html.escape
+        rows = [
+            ("Ark 请求", entry.get("request")),
+            ("Ark 响应", entry.get("response")),
+            ("Ark 执行状态", {k: entry.get(k) for k in ("request_sha256", "task_id", "status", "updated_at", "error", "saved_files") if entry.get(k) is not None}),
+        ]
+        # A real HTML table safely contains multiline JSON. Markdown pipe tables
+        # cannot contain unescaped newlines, even inside <pre>/<details> tags.
+        table = ["<table>", "<thead><tr><th>记录项</th><th>内容</th></tr></thead>", "<tbody>"]
+        for label, value in rows:
+            encoded = json.dumps(value, ensure_ascii=False, indent=2) if value is not None else "待生成"
+            details = "<details><summary>查看完整记录</summary><pre>" + esc(encoded) + "</pre></details>"
+            table.append("<tr><th>" + esc(label) + "</th><td>" + details + "</td></tr>")
+        table.extend(["</tbody>", "</table>"])
+        title = entry.get("generation_number", record_id[:8])
+        return (f"<!-- ARKCLI_GENERATION:{record_id}:START -->\n"
+                f"### 生成记录 {title}\n\n" + "\n".join(table) + "\n\n"
+                f"<!-- ARKCLI_DATA:{payload} -->\n"
+                f"<!-- ARKCLI_GENERATION:{record_id}:END -->")
+
+    def save(self, entry):
+        entry["updated_at"] = now()
+        rendered = self._render(entry)
+        # Reload immediately before replacement so edits made while Ark is
+        # running (especially the current prompt) are retained.
+        self.text = self.path.read_text(encoding="utf-8")
+        self._parse()
+        item = self.entries.get(entry["record_id"])
+        if item:
+            self.text = self.text[:item["start"]] + rendered + self.text[item["end"]:]
+        else:
+            heading = re.search(r"(?m)^##\s+Ark 生成记录\s*$", self.text)
+            if heading:
+                next_heading = re.search(r"(?m)^##\s+", self.text[heading.end():])
+                insertion = heading.end() + (next_heading.start() if next_heading else len(self.text) - heading.end())
+                self.text = self.text[:insertion].rstrip() + "\n\n" + rendered + "\n\n" + self.text[insertion:].lstrip()
+            else:
+                self.text = self.text.rstrip() + "\n\n## Ark 生成记录\n\n" + rendered + "\n"
+        atomic_write(self.path, self.text)
+        self._parse()
+
+    def find_task(self, task_id):
+        for item in self.entries.values():
+            entry = item["entry"]
+            if str(entry.get("task_id")) == str(task_id):
+                return entry
+        return None
+
+    def migrate_legacy_file(self, legacy_path):
+        if not legacy_path.is_file():
+            return
+        try:
+            old = json.loads(legacy_path.read_text(encoding="utf-8"))
+        except Exception as exc:
+            raise RuntimeError(f"Cannot parse legacy execution file {legacy_path}: {exc}")
+        if not isinstance(old, dict) or not isinstance(old.get("status"), str):
+            raise RuntimeError(f"Invalid legacy execution file: {legacy_path}")
+        task_id = old.get("task_id")
+        digest = old.get("request_sha256")
+        existing = self.find_task(task_id) if task_id else None
+        if not existing and digest:
+            existing = next((item["entry"] for item in self.entries.values() if item["entry"].get("request_sha256") == digest), None)
+        if existing:
+            if existing.get("task_id") != task_id or existing.get("request_sha256") != digest or existing.get("status") != old.get("status"):
+                raise RuntimeError(f"Conflicting legacy and Markdown generation records; resolve manually: {legacy_path}")
+        else:
+            legacy_id = str(uuid.uuid5(uuid.NAMESPACE_URL, str(legacy_path.resolve()) + str(digest or task_id or "legacy")))
+            self.save({
+                "record_id": legacy_id,
+                "generation_number": "legacy",
+                "created_at": old.get("timestamp_utc", now()),
+                "kind": old.get("kind", "unknown"),
+                "action": old.get("action"),
+                "model": old.get("model"),
+                "request_sha256": digest,
+                "task_id": task_id,
+                "request_file": old.get("request_file"),
+                "request": {"legacy_note": "Full request was not stored in the legacy execution sidecar."},
+                "response": {"legacy_record": old},
+                "status": old["status"],
+                "legacy": True,
+            })
+        legacy_path.unlink()
+
+    def latest_active(self):
+        active = [item["entry"] for item in self.entries.values() if item["entry"].get("status") in ("submitting", "submitted", "unknown_or_running", "download_failed")]
+        return max(active, key=lambda e: e.get("updated_at", "")) if active else None
+
 
 def walk(value):
-    if isinstance(value,dict):
+    if isinstance(value, dict):
         yield value
-        for v in value.values(): yield from walk(v)
-    elif isinstance(value,list):
-        for v in value: yield from walk(v)
+        for child in value.values():
+            yield from walk(child)
+    elif isinstance(value, list):
+        for child in value:
+            yield from walk(child)
 
-def first_value(obj,key):
+
+def first_value(obj, key):
     for item in walk(obj):
-        if key in item and item[key] is not None: return item[key]
+        if key in item and item[key] is not None:
+            return item[key]
     return None
 
+
 def invoke(action, body, env):
-    raw=json.dumps(body,ensure_ascii=False,separators=(",",":"))
+    cli = shutil.which("arkcli.cmd") or shutil.which("arkcli") or "arkcli"
+    raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
     try:
-        p=subprocess.run([shutil.which("arkcli.cmd") or shutil.which("arkcli") or "arkcli","api",action,"--params",raw,"--format","json"],
-                         capture_output=True,text=True,encoding="utf-8",
-                         errors="replace",env=env,check=False)
-    except OSError as e: raise RuntimeError(f"arkcli start failed: {e}")
-    try: data=json.loads(p.stdout)
-    except Exception: data=None
-    if p.returncode: raise RuntimeError(f"{action} exit={p.returncode}; stdout={p.stdout}; stderr={p.stderr}")
-    if data is None: raise RuntimeError(f"{action} returned non-JSON output: {p.stdout}")
-    return data, p.stdout, p.stderr
+        if os.name == "nt" and cli.lower().endswith((".cmd", ".bat")):
+            win_env = env.copy()
+            win_env["ARKCLI_FILM_EXECUTABLE"] = cli
+            win_env["ARKCLI_FILM_ACTION"] = action
+            win_env["ARKCLI_FILM_PARAMS"] = raw
+            command = "[Console]::OutputEncoding = [System.Text.UTF8Encoding]::new($false); $ErrorActionPreference='Stop'; & $env:ARKCLI_FILM_EXECUTABLE api $env:ARKCLI_FILM_ACTION --params $env:ARKCLI_FILM_PARAMS --format json; exit $LASTEXITCODE"
+            proc = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", command], capture_output=True,
+                                  text=True, encoding="utf-8", errors="strict", env=win_env, check=False)
+        else:
+            proc = subprocess.run([cli, "api", action, "--params", raw, "--format", "json"], capture_output=True,
+                                  text=True, encoding="utf-8", errors="strict", env=env, check=False)
+    except OSError as exc:
+        raise RuntimeError(f"arkcli start failed: {exc}")
+    try:
+        data = json.loads(proc.stdout)
+    except Exception:
+        data = None
+    if proc.returncode:
+        raise RuntimeError(f"{action} exit={proc.returncode}; stdout={proc.stdout}; stderr={proc.stderr}")
+    if data is None:
+        raise RuntimeError(f"{action} returned non-JSON output: {proc.stdout}")
+    return data
+
 
 def download(url, dest):
-    if not isinstance(url,str) or not url.startswith("https://"):
+    if not isinstance(url, str) or not url.startswith("https://"):
         raise RuntimeError("refusing non-HTTPS or missing output URL")
-    dest.parent.mkdir(parents=True,exist_ok=True)
-    req=urllib.request.Request(url,method="GET")
-    with urllib.request.urlopen(req,timeout=120) as response:
-        payload=response.read()
-        ctype=response.headers.get("Content-Type","")
-    dest.write_bytes(payload)
-    return ctype, len(payload)
+    dest.parent.mkdir(parents=True, exist_ok=True)
+    request = urllib.request.Request(url, method="GET")
+    with urllib.request.urlopen(request, timeout=120) as response:
+        payload = response.read()
+    temp = dest.with_name(dest.name + ".tmp")
+    temp.write_bytes(payload)
+    os.replace(str(temp), str(dest))
+    return len(payload)
+
 
 def save_image_outputs(data, stem, folder, requested_format):
-    saved=[]
-    outputs=first_value(data,"data")
-    if not isinstance(outputs,list):
+    saved = []
+    outputs = first_value(data, "data")
+    if not isinstance(outputs, list):
         return saved
     for obj in outputs:
-        if not isinstance(obj,dict): continue
-        raw=obj.get("b64_json")
-        url=obj.get("url")
-        if not isinstance(raw,str) and not (isinstance(url,str) and url.startswith("https://")):
+        if not isinstance(obj, dict):
             continue
-        ext=str(obj.get("output_format") or requested_format or "png").lower()
-        ext="jpg" if ext=="jpeg" else ext
-        dest=folder/(stem+("." if not saved else f"-{len(saved)+1:02d}.")+ext)
-        if isinstance(raw,str): dest.write_bytes(base64.b64decode(raw,validate=True))
-        else: download(url,dest)
+        raw, url = obj.get("b64_json"), obj.get("url")
+        if not isinstance(raw, str) and not (isinstance(url, str) and url.startswith("https://")):
+            continue
+        ext = str(obj.get("output_format") or requested_format or "png").lower()
+        ext = "jpg" if ext == "jpeg" else ext
+        dest = folder / (stem + ("." if not saved else f"-{len(saved)+1:02d}.") + ext)
+        if isinstance(raw, str):
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(base64.b64decode(raw, validate=True))
+        else:
+            download(url, dest)
         saved.append(str(dest))
     return saved
 
-def main():
-    ap=argparse.ArgumentParser(description=__doc__)
-    ap.add_argument("request_json",type=Path)
-    ap.add_argument("--kind",choices=("image","video"),required=True)
-    ap.add_argument("--project-root",type=Path)
-    ap.add_argument("--record-md",type=Path,help="corresponding prompt/request/response Markdown (required when not adjacent to the JSON)")
-    ap.add_argument("--confirm",action="store_true",
-                    help="authorize this specific remote generation and its polling/download")
-    a=ap.parse_args()
-    f=a.request_json.resolve()
+
+def download_video_result(entry, task_data, project, request_path, kind):
+    saved = []
+    video_url = first_value(task_data, "video_url")
+    tail_url = first_value(task_data, "last_frame_url")
+    if not video_url:
+        raise RuntimeError("Task succeeded but no video_url was returned.")
+    video_dir = (project / "video") if request_path.parent.name.lower() in ("视频", "video") else request_path.parent
+    dest = video_dir / (request_path.stem + ".mp4")
+    download(video_url, dest)
+    saved.append(str(dest))
+    if entry.get("return_last_frame") and not tail_url:
+        raise RuntimeError("Task succeeded but the requested last_frame_url was not returned.")
+    if entry.get("return_last_frame") and tail_url:
+        reference_root = project / "参考图"
+        if not reference_root.exists() and (project / "reference-images").exists():
+            reference_root = project / "reference-images"
+        relay = reference_root / "relay"
+        jpg = relay / (request_path.stem + "-L-source.jpg")
+        download(tail_url, jpg)
+        try:
+            from PIL import Image
+            png = relay / (request_path.stem + "-L.png")
+            with Image.open(jpg) as image:
+                image.convert("RGB").save(png, format="PNG")
+            jpg.unlink()
+            saved.append(str(png))
+        except ImportError:
+            saved.append(str(jpg))
+    return saved
+
+
+def query_task(task_id, env, entry, ledger, project, request_path):
     try:
-        raw=f.read_bytes(); body=json.loads(raw.decode("utf-8-sig"))
-    except Exception as e: ap.error(f"cannot read valid UTF-8 JSON: {e}")
-    if not isinstance(body,dict) or not body: ap.error("request must be a non-empty JSON object")
-    if not isinstance(body.get("model"),str) or not body["model"].strip(): ap.error("request must contain exact callable model ID")
-    action=CREATE[a.kind];digest=hashlib.sha256(raw).hexdigest()
-    print(f"kind={a.kind} action={action} model={body['model']}")
-    print(f"request={f} sha256={digest}")
-    if not a.confirm:
+        data = invoke(QUERY, {"id": task_id}, env)
+    except Exception as exc:
+        entry["status"] = "unknown_or_running"
+        entry["error"] = "Task query failed; safe to retry this query, not the generation: " + str(exc)
+        ledger.save(entry)
+        return entry
+    entry["response"] = {"submit_response": entry.get("response", {}).get("submit_response"), "task_query": data}
+    status = first_value(data, "status")
+    if status in ("succeeded", "failed", "cancelled"):
+        entry["status"] = status
+        ledger.save(entry)  # persist Ark's terminal response before attempting downloads
+        if status == "succeeded":
+            try:
+                entry["saved_files"] = download_video_result(entry, data, project, request_path, "video")
+                entry["status"] = "completed"
+            except Exception as exc:
+                entry["status"] = "download_failed"
+                entry["error"] = str(exc)
+        else:
+            entry["error"] = "Ark task ended with status " + str(status)
+    else:
+        entry["status"] = "unknown_or_running"
+    ledger.save(entry)
+    return entry
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("request_json", nargs="?", type=Path)
+    parser.add_argument("--kind", choices=("image", "video"))
+    parser.add_argument("--project-root", type=Path)
+    parser.add_argument("--record-md", type=Path, help="Markdown receiving this generation's prompt and log tables")
+    parser.add_argument("--confirm", action="store_true", help="authorize this specific remote generation and its polling/download")
+    parser.add_argument("--regenerate", action="store_true", help="explicitly authorize a new paid generation with a previously used identical request")
+    parser.add_argument("--resume-task", help="query and download a previously recorded video task without resubmitting")
+    parser.add_argument("--resume-record", help="resume local output saving from a recorded synchronous image response")
+    args = parser.parse_args()
+    if not args.record_md and not args.request_json:
+        parser.error("request_json or --record-md is required")
+    request_path = args.request_json.resolve() if args.request_json else None
+    markdown = args.record_md.resolve() if args.record_md else request_path.with_suffix(".md")
+    if not markdown.is_file():
+        parser.error(f"matching Markdown record is required: {markdown}")
+    if not args.confirm:
+        if args.resume_task or args.resume_record:
+            parser.error("resume operations access Ark or save generated outputs; pass --confirm")
+        if not request_path:
+            parser.error("request_json is required for offline preview")
+        try:
+            body = json.loads(request_path.read_text(encoding="utf-8-sig"))
+        except Exception as exc:
+            parser.error(f"cannot read valid UTF-8 JSON: {exc}")
+        if not isinstance(body, dict) or not body or not isinstance(body.get("model"), str):
+            parser.error("request must be a non-empty JSON object with exact model ID")
+        print(f"kind={args.kind} action={CREATE.get(args.kind)} model={body['model']} request_sha256={json_hash(body)}")
         print("OFFLINE PREVIEW ONLY; no Ark CLI/API call or output download made.")
         return 0
-    if a.kind=="video" and body.get("return_last_frame") is True and importlib.util.find_spec("PIL") is None:
-        ap.error("Pillow is required to save the returned JPEG tail frame as a real PNG; install it before submitting.")
-    if shutil.which("arkcli") is None: ap.error("arkcli was not found on PATH")
-    env=os.environ.copy()
-    env.update(ARKCLI_NO_UPDATE_NOTIFIER="1",ARKCLI_CALLER_TYPE="ai_agent",
-               ARKCLI_CALLER_NAME="codex",ARKCLI_SKILL_NAME="arkcli-film")
-    markdown=(a.record_md.resolve() if a.record_md else f.with_suffix(".md"))
-    if not markdown.is_file():
-        ap.error(f"Matching Markdown record is required for execution state: {markdown}")
-    legacy_path=f.with_name(f.stem+".execution.json")
-    try:
-        markdown_text,state_pattern,ledger=load_execution(markdown,legacy_path)
-    except Exception as e:
-        ap.error(f"Cannot safely read execution record in {markdown}: {e}")
-    previous=ledger
-    if previous:
-        prior_status=previous.get("status")
-        prior_digest=previous.get("request_sha256")
-        if prior_status in ("submitting","submitted","unknown_or_running"):
-            ap.error(f"Prior task may still be active ({prior_status}); inspect and resolve it before submitting again: {markdown}")
-    if previous and prior_digest == digest:
-        ap.error("Request JSON is unchanged from the current record. Update its prompt/request and replace the Markdown contents before regenerating.")
-    state={"request_sha256":digest,"status":"submitting"}
-    try: markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
-    except Exception as e: ap.error(f"Cannot safely update execution state: {e}")
-    response={"timestamp_utc":datetime.now(timezone.utc).isoformat(),
-              "kind":a.kind,"action":action,"model":body["model"],
-              "request_file":f.name,"request_sha256":digest}
-    try:
-        data,out,err=invoke(action,body,env)
-        response.update(submit_response=data,stdout=out,stderr=err)
-        project=(a.project_root.resolve() if a.project_root else
-                 (f.parent.parent if f.parent.name.lower() in ("视频","video") else f.parent))
-        saved=[]
-        if a.kind=="image":
-            saved=save_image_outputs(data,f.stem,f.parent,body.get("output_format","png"))
-            if not saved:
-                response["asset_note"]="No recognized image data[].url/b64_json found; inspect raw response."
-                raise RuntimeError(response["asset_note"])
-        else:
-            task_id=first_value(data,"id")
-            if not task_id:
-                state.update(status="unknown_or_running", error="submission response has no task id")
-                markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
-                raise RuntimeError("submission response has no task id; inspect the Ark task list before resubmitting")
-            response["task_id"]=task_id
-            state.update(task_id=task_id,status="submitted")
-            markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
-            deadline=time.monotonic()+1800
-            current=None
-            while time.monotonic()<deadline:
-                current,_,_=invoke(QUERY,{"id":task_id},env)
-                status=first_value(current,"status")
-                if status in ("succeeded","failed","cancelled"): break
-                time.sleep(15)
-            if current is None or first_value(current,"status") not in ("succeeded","failed","cancelled"):
-                response["task_status"]="unknown_or_running"
-                state.update(status="unknown_or_running")
-                markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
-                response["task_query"]=current
-                raise RuntimeError(f"task {task_id} still unresolved; query this ID later, do not resubmit")
-            response["task_query"]=current
-            status=first_value(current,"status")
-            response["task_status"]=status
-            if status!="succeeded":
-                state.update(status=status)
-                markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
-                raise RuntimeError(f"video task ended with status {status}; no retry submitted")
-            video=first_value(current,"video_url")
-            tail=first_value(current,"last_frame_url")
-            if not video: raise RuntimeError("Task succeeded but no video_url was returned.")
-            if body.get("return_last_frame") is True and not tail:
-                raise RuntimeError("Task succeeded but return_last_frame was requested and no last_frame_url was returned.")
-            video_dir=(project/"video" if a.project_root else f.parent)
-            dest=video_dir/(f.stem+".mp4")
-            download(video,dest);saved.append(str(dest))
-            if tail and body.get("return_last_frame") is True:
-                reference_root=project/"参考图"
-                if not reference_root.exists() and (project/"reference-images").exists():
-                    reference_root=project/"reference-images"
-                relay=reference_root/"relay"
-                jpg=relay/(f.stem+"-L-source.jpg")
-                download(tail,jpg)
-                try:
-                    from PIL import Image
-                    png=relay/(f.stem+"-L.png")
-                    with Image.open(jpg) as im: im.convert("RGB").save(png,format="PNG")
-                    jpg.unlink()
-                    saved.append(str(png))
-                except ImportError:
-                    response["asset_note"]="尾帧已从接口返回JPEG；Pillow不可用，保留*-L-source.jpg，未冒充PNG。"
-                    saved.append(str(jpg))
-            if not saved: response["asset_note"]="Task succeeded, but no downloadable video_url/last_frame_url was recognized."
-        response["saved_files"]=saved
-        response["exit_code"]=0
-        state.update(status="completed")
-        markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
-    except Exception as e:
-        response["error"]=str(e);response["exit_code"]=1
-        if state.get("status") in ("submitted","unknown_or_running"):
-            state.update(error=str(e))
-        elif a.kind=="video" and state.get("status")=="submitting":
-            state.update(status="unknown_or_running",error=str(e))
-        else:
-            state.update(status="failed",error=str(e))
-        try: markdown_text,state_pattern=save_execution(markdown,legacy_path,markdown_text,state_pattern,state)
-        except Exception as save_error: print(f"execution_state_write_error={save_error}",file=sys.stderr)
-    print("response_for_markdown="+json.dumps(response,ensure_ascii=False,separators=(",",":")))
-    for item in response.get("saved_files",[]): print(f"saved={item}")
-    if response.get("error"): print(response["error"],file=sys.stderr)
-    return int(response.get("exit_code",1))
 
-if __name__=="__main__":
+    if shutil.which("arkcli") is None and shutil.which("arkcli.cmd") is None:
+        parser.error("arkcli/arkcli.cmd was not found on PATH")
+    if not args.resume_task and not args.resume_record and (not request_path or not args.kind):
+        parser.error("request_json and --kind are required for a new generation")
+    try:
+        body = json.loads(request_path.read_text(encoding="utf-8-sig")) if request_path else None
+    except Exception as exc:
+        parser.error(f"cannot read valid UTF-8 JSON: {exc}")
+    if body is not None and (not isinstance(body, dict) or not body or not isinstance(body.get("model"), str) or not body["model"].strip()):
+        parser.error("request must be a non-empty object with exact callable model ID")
+    if args.kind == "video" and body and body.get("return_last_frame") is True and importlib.util.find_spec("PIL") is None:
+        parser.error("Pillow is required to convert a returned tail frame to PNG")
+
+    env = os.environ.copy()
+    env.update(ARKCLI_NO_UPDATE_NOTIFIER="1", ARKCLI_CALLER_TYPE="ai_agent", ARKCLI_CALLER_NAME="codex", ARKCLI_SKILL_NAME="arkcli-film")
+    project = args.project_root.resolve() if args.project_root else (request_path.parent.parent if request_path and request_path.parent.name.lower() in ("视频", "video") else (request_path.parent if request_path else markdown.parent))
+
+    try:
+        with MarkdownLedger(markdown) as ledger:
+            if args.resume_task:
+                entry = ledger.find_task(args.resume_task)
+                if not entry:
+                    raise RuntimeError(f"task ID {args.resume_task} is not recorded in {markdown}; refusing untracked query")
+                if entry.get("status") in ("completed", "failed", "cancelled"):
+                    print(json.dumps(entry, ensure_ascii=False, indent=2))
+                    return 0 if entry["status"] == "completed" else 1
+                recorded_request = request_path or (Path(entry["request_file"]) if entry.get("request_file") else None)
+                if recorded_request is None:
+                    raise RuntimeError("record has no request_file; supply the original request_json path to resume safely")
+                if not args.project_root and entry.get("project_root"):
+                    project = Path(entry["project_root"])
+                result = query_task(args.resume_task, env, entry, ledger, project, recorded_request)
+                print(json.dumps(result, ensure_ascii=False, indent=2))
+                return 0 if result["status"] in ("completed", "failed", "cancelled") else 2
+            if args.resume_record:
+                entry = ledger.entries.get(args.resume_record, {}).get("entry")
+                if not entry:
+                    raise RuntimeError(f"generation record {args.resume_record} was not found in {markdown}")
+                if entry.get("kind") != "image" or not entry.get("response", {}).get("submit_response"):
+                    raise RuntimeError("record has no recoverable image response; inspect the Ark result before considering another generation")
+                if entry.get("status") == "completed":
+                    print(json.dumps(entry, ensure_ascii=False, indent=2))
+                    return 0
+                image_request = Path(entry["request_file"])
+                try:
+                    saved = save_image_outputs(entry["response"]["submit_response"], image_request.stem, image_request.parent,
+                                               entry.get("request", {}).get("output_format", "png"))
+                    if not saved:
+                        raise RuntimeError("recorded response contains no recognized image data[].url/b64_json")
+                    entry["saved_files"] = saved
+                    entry["status"] = "completed"
+                    entry.pop("error", None)
+                except Exception as exc:
+                    entry["status"] = "download_failed"
+                    entry["error"] = str(exc)
+                    ledger.save(entry)
+                    raise
+                ledger.save(entry)
+                print(json.dumps(entry, ensure_ascii=False, indent=2))
+                return 0
+
+            if request_path:
+                ledger.migrate_legacy_file(request_path.with_name(request_path.stem + ".execution.json"))
+
+            active = ledger.latest_active()
+            if active:
+                raise RuntimeError(f"previous task may still be active ({active.get('status')}, task_id={active.get('task_id')}); resume it before submitting another generation")
+
+            digest = json_hash(body)
+            duplicate = next((item["entry"] for item in ledger.entries.values()
+                              if item["entry"].get("request_sha256") == digest
+                              and item["entry"].get("status") == "completed"), None)
+            if duplicate and not args.regenerate:
+                raise RuntimeError(f"an identical request is already completed (record_id={duplicate['record_id']}); edit the request or pass --regenerate to explicitly authorize a repeat generation")
+            entry = {
+                "record_id": str(uuid.uuid4()),
+                "generation_number": str(len(ledger.entries) + 1),
+                "created_at": now(),
+                "kind": args.kind,
+                "action": CREATE[args.kind],
+                "model": body["model"],
+                "request_sha256": digest,
+                "request_file": str(request_path),
+                "project_root": str(project),
+                "request": body,
+                "response": None,
+                "status": "submitting",
+                "return_last_frame": body.get("return_last_frame") is True,
+                "saved_files": [],
+            }
+            ledger.save(entry)
+            try:
+                submit = invoke(entry["action"], body, env)
+                entry["response"] = {"submit_response": submit}
+                ledger.save(entry)
+                if args.kind == "image":
+                    try:
+                        saved = save_image_outputs(submit, request_path.stem, request_path.parent, body.get("output_format", "png"))
+                        if not saved:
+                            raise RuntimeError("no recognized image data[].url/b64_json returned")
+                        entry["saved_files"] = saved
+                        entry["status"] = "completed"
+                        entry.pop("error", None)
+                        ledger.save(entry)
+                        return 0
+                    except Exception as exc:
+                        entry["status"] = "download_failed"
+                        entry["error"] = str(exc)
+                        ledger.save(entry)
+                        raise
+
+                task_id = first_value(submit, "id")
+                if not task_id:
+                    entry["status"] = "unknown_or_running"
+                    entry["error"] = "submission response has no task id; inspect Ark task list before resubmitting"
+                    ledger.save(entry)
+                    raise RuntimeError(entry["error"])
+                entry["task_id"] = str(task_id)
+                entry["status"] = "submitted"
+                ledger.save(entry)
+                deadline = time.monotonic() + 1800
+                while time.monotonic() < deadline:
+                    result = query_task(task_id, env, entry, ledger, project, request_path)
+                    if result["status"] in ("completed", "failed", "cancelled", "download_failed"):
+                        return 0 if result["status"] == "completed" else 1
+                    time.sleep(15)
+                return 2
+            except Exception as exc:
+                entry["error"] = str(exc)
+                if entry.get("status") == "submitting":
+                    entry["status"] = "unknown_or_running"
+                ledger.save(entry)
+                raise
+    except Exception as exc:
+        print(f"error: {exc}", file=sys.stderr)
+        return 1
+
+
+if __name__ == "__main__":
     raise SystemExit(main())

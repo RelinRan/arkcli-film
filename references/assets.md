@@ -1,5 +1,11 @@
 # 资产库
 
+## Markdown 编码与乱码处理
+
+项目 `assets/*.md`、`tones/tones.md` 以及其他项目 Markdown 统一使用 UTF-8（无 BOM）读写。写入后立即用 UTF-8 严格解码回读，并核对中文名称、角色台词和关键描述与写入前一致；不得经由系统默认代码页、未声明编码的重定向或会把非 ASCII 字符替换成 `?` 的终端管道生成文件。PowerShell 写文件时显式使用 `[System.IO.File]::WriteAllText($path, $content, [System.Text.UTF8Encoding]::new($false))`，避免依赖 PowerShell 版本的默认编码。生成器和编辑流程必须保留中文原文，解码失败时应报错，不能用替换字符继续保存。
+
+若读回内容已出现字面 `????`、`�` 或明显乱码，先停止覆盖并检查版本控制、编辑器本地历史、备份及原始剧本等权威来源。问号替换造成的信息不可逆；不能通过重新编码或猜测来“修复”。只有找到可信原文后才恢复，并逐条对照正文、分镜和资产状态。
+
 资产是剧情里会出现在画面或声音里、且需要跨场次保持一致的东西。资产的文字描述全部保存在项目文件夹的 `assets/` 下，每类一个 Markdown 文件：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md。资产描述在编剧阶段就按 Seedream / Seedance 提示词的写法落定，后续分镜和提示词直接调用，不在分镜阶段重新设计外观。
 
 ## 角色固定样音
@@ -8,7 +14,7 @@
 
 ## tones.md 台账
 
-每个项目在 `tones/tones.md` 维护固定音色映射，表头为 `character | speaker_id | voice_spec | tone_path`。新建台账时复制 [角色音色台账模板](templates/tones.md)。`character` 为项目角色名，`speaker_id` 为创建样音时固定使用的 TTS/语音 speaker（若来源不是 TTS 则写明来源，不捏造 ID），`voice_spec` 为提示词中逐字复用的稳定音色描述，`tone_path` 为项目相对路径，例如 `tones/林云舟.mp3`。每行关联已确认文件；文件、speaker 与表格不一致时先修正台账，不提交生成。Seedance 请求若引用音频，需把音频作为 schema 支持的 `reference_audio` 内容项传入，不能把本地路径或 `speaker_id` 冒充 API 字段。
+每个项目在 `tones/tones.md` 维护固定音色映射，表头为 `character | speaker_id | voice_spec | tone_path | note`。新建台账时复制 [角色音色台账模板](templates/tones.md)。`character` 为项目角色名，`speaker_id` 为创建样音时固定使用的 TTS/语音 speaker（若来源不是 TTS 则写明来源，不捏造 ID），`voice_spec` 为提示词中逐字复用的稳定音色描述，`tone_path` 为项目相对路径，例如 `tones/林云舟.mp3`，`note` 为可选维护备注。备注与 `voice_spec` 分开管理，不拼入音色提示词，也不能当作 Ark API 字段。每行关联已确认文件；文件、speaker 与表格不一致时先修正台账，不提交生成。Seedance 请求若引用音频，需把音频作为 schema 支持的 `reference_audio` 内容项传入，不能把本地路径或 `speaker_id` 冒充 API 字段。
 
 ## 目录与参考图
 

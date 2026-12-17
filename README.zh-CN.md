@@ -204,13 +204,14 @@ project/
 | `sound.md` | 雨声、爆炸声等环境声音与动作声 |
 
 - **条目**：每个资产一个条目，包含类别与状态、出场场次、描述、变化与备注。描述按 Seedream/Seedance 提示词的写法书写，只写镜头能拍到、麦克风能录到的内容；分镜和提示词取用本镜可见特征与适用状态。
+- **文件编码**：项目 Markdown（尤其 `assets/*.md`）统一使用 UTF-8 无 BOM；写入后严格按 UTF-8 回读并核对中文。发现字面问号或乱码时先找权威原稿/备份，不能靠重新编码恢复已被 `?` 替换的文字。详见 [references/assets.md](references/assets.md)。
 - **与剧本同步**：条目的出场场次与剧本场景标题的编号对应。剧本新增了人物、道具或场次，或者资产的外观、状态发生变化时，同一次改动内同步另一处；交付前做双向核对。
 - **参考图**：`参考图/` 的子目录与同名资产 md 对应，参考图及其请求 JSON 放在对应子目录；`relay/` 只存放接力帧。
 - **音乐**：Seedance 生成的视频不加入主题音乐和 BGM。配乐不写入提示词和请求 JSON，只可作为后期建议记录在 `sound.md` 的单独小节中。
 
 详见 [references/assets.md](references/assets.md)。
 
-分镜保存在 `storyboard/`，每个拆分镜采用 `EP001-S001-001.md` 命名；图片提示词 Markdown 与图片同名，放在 `参考图/` 对应子目录。图片和视频 Markdown 固定只保留一份当前提示词、Ark 请求、Ark 响应和执行状态，按这四类顺序记录。提示词修改后重新生成时原位替换四类内容，不追加尝试历史或重复章节；任务仍在运行或状态未知时，先用 task ID 查询至终态再替换。请求表逐项记录完整请求字段和值，响应表记录 Ark 实际返回字段和值，执行状态只记录当前 request hash、task ID 和状态。未生成的请求值和响应值标“待生成”。Ark 响应不另存同基名 `.response.json`，执行状态不另存 `.execution.json`；视频请求 JSON 与分镜 Markdown 分目录时通过 `--record-md` 指定对应分镜文档。具体字段以当前模型 schema 为准。视频文件按分镜编号保存在 `video/`。接力图采用 `EP001-S001-F/L/K.png`，拆镜时在场次后加入镜号。
+分镜保存在 `storyboard/`，每个拆分镜采用 `EP001-S001-001.md` 命名；图片提示词 Markdown 与图片同名，放在 `参考图/` 对应子目录。每份图片/视频 Markdown 的提示词始终保留一份当前版本，用户修改时原位更新；每次实际生成使用一张独立表格，完整记录 Ark 请求、Ark 响应、request hash、task ID 和状态；同一异步任务轮询时更新其表格。多行 JSON 用 HTML 表格保存，避免竖线和换行破坏记录表。Ark 请求/响应/状态不另存同基名 `.response.json` 或 `.execution.json`；视频请求 JSON 与分镜 Markdown 分目录时通过 `--record-md` 指定对应分镜文档。视频任务恢复用 `--resume-task <task-id> --confirm`；已记录响应的生图文件恢复用 `--resume-record <record-id> --confirm`。相同 request hash 已完成时会拒绝重复提交；确需再次生成时显式加 `--regenerate`。具体字段以当前模型 schema 为准。视频文件按分镜编号保存在 `video/`。接力图采用 `EP001-S001-F/L/K.png`，拆镜时在场次后加入镜号。
 ### 导演与分镜
 
 把剧本节拍拆解为可直接用于生成的分镜计划，每镜都服务于一个剧情节拍或必要的空间信息。
@@ -230,8 +231,9 @@ project/
 - **角色图片提示词**：先读取项目的视觉基准和角色设定，再按用途编写，如定妆图、表情图、动作图、服装细节图或视频静帧。外观描述保持角色稳定特征及适用服装、状态一致；使用参考图时，写明参考什么、保持什么不变。
 - **图片提示词**：描述构图、人物或物件身份、材质、光线和视图要求，画幅与目标视频一致。
 - **视频提示词**：按时间顺序描述可见事件、表演、摄影机运动、每份参考素材的用途、每句对白的归属和场景内的声音。有对白的镜头必须有对白声音，没有对白的镜头保留现场环境声或动作声；外观和声音描述取自资产库，不加入主题音乐和 BGM。
-- **读音与固定音色**：每个角色在 `$项目文件/tones/角色名.mp3` 保存按角色属性、用固定 `speaker_id` 生成并确认的样音，全片逐镜复用；在 `tones/tones.md` 用 `character | speaker_id | voice_spec | tone_path` 维护映射。参考音频按 `content` 顺序编号并通过 schema 支持的 `audio_url`/`reference_audio` 传入；提示词逐句绑定角色和音频编号，`voice_spec` 与台账一致，并明确“只参考音色，不参考其内容和台词”。情绪差异较大的场景可经确认增加按状态复用的样音，不按镜头重生成。
-- **镜间接力与音频**：首帧/首尾帧任务与含参考音频的全模态参考模式互斥。两者都需要时，将尾帧作为普通参考图并在提示词写明“首帧为图片N”，接受首帧一致性较弱；若要求严格首帧匹配，使用 `first_frame` 且把配音移至后期。音频限制按当前 model ID 核验；本地官方快照记载 Seedance-2.5-flash 支持 wav/mp3、单段 2–30 秒、总计不超过 30 秒、最多 5 段、单段不超过 15 MB、请求体不超过 64 MB。
+- **读音与固定音色**：每个角色在 `$项目文件/tones/角色名.mp3` 保存按角色属性、用固定 `speaker_id` 生成并确认的样音，全片逐镜复用；在 `tones/tones.md` 用 `character | speaker_id | voice_spec | tone_path | note` 维护映射和备注。`note` 只用于管理记录，不拼入提示词或 API 请求。参考音频按 `content` 顺序编号并通过 schema 支持的 `audio_url`/`reference_audio` 传入；提示词逐句绑定角色和音频编号，`voice_spec` 与台账一致，并明确“只参考音色，不参考其内容和台词”。情绪差异较大的场景可经确认增加按状态复用的样音，不按镜头重生成。
+- **镜间接力与音频**：首帧/首尾帧任务与含参考音频的全模态参考模式互斥。两者都需要时，将尾帧作为普通参考图并在提示词写明“首帧为图片N”，接受首帧一致性较弱；若要求严格首帧匹配，使用 `first_frame` 且把配音移至后期。音频数量、时长、格式和大小限制必须按当次实际 model ID/endpoint 的 Ark 官方文档及 schema 复核，不能只依赖快照；未经当次核验，不将快照中的限额表述为已确认的现行规则。
+- **任务记录保留**：异步任务和产物 URL 的有效期、可下载次数按实际模型及当前 Ark 文档核验；提交后尽快查询任务并转存生成文件，不将临时 URL 当作归档。
 - **字幕**：Seedance 生成的视频画面不生成、不烧录字幕、台词、标题或叠加文字；字幕在后期依据定稿剧本单独制作。
 - **请求 JSON**：每张目标图片、每个分镜各保存一份可编辑的原生请求 JSON，与媒体文件同名。JSON 只包含所选模型当前 API schema 支持的字段；本地路径、音色 ID、审核状态等项目备注不写入请求体。
 - **政策自查**：提示词完成后按政策资料自查，并在交付前修正不符合项。
@@ -268,7 +270,7 @@ project/
 - 按镜头声音和接力需要选择 `generate_audio`、`return_last_frame` 等字段；只有当前 schema 支持且确有需要时才设置，不强制所有镜头开启。
 - 提交后用记录的任务 ID 查询状态，直到任务结束。超时或状态未知时先查询，不重复提交；失败不自动重试，以免重复计费。
 - 生成后对照分镜时间轴检查：事件顺序、镜头运动、人物朝向与口型、对白归属与发音、动作和道具的连续性、场景光线及画面缺陷。接力帧缺失、无法解码或与下一镜的衔接状态不符时，判定为未通过。
-- Ark 实际返回的任务 ID、状态、媒体地址或错误字段记录在对应分镜 Markdown 的响应表中。异步任务的 request hash、task ID 和状态由生成器写入同一 Markdown 末尾的执行状态区块，每次状态变化覆盖该区块。四类生成记录各只有一份当前内容；重新生成时原位替换，未解决的任务先查至终态。
+- 每份生图/生视频 Markdown 只保留一份当前提示词，用户修改时原位更新。每次实际生成各有一张独立表格，完整记录请求、响应和状态；异步轮询时更新所属表格。未解决的任务先按 task ID 查询至终态。请求 JSON 与分镜 Markdown 分目录时通过 `--record-md` 指定。
 
 ### 后期剪辑与成片
 
@@ -293,7 +295,7 @@ project/
 5. 先生成并验收角色基准图，再按需要生成服装、场景和道具参考图；未通过的参考图不得作为已确认基准传入视频任务。
 6. 根据已确认的分镜、资产和参考图编写 Seedance 提示词及原生请求；逐项核对参考素材绑定、音频序号、接力任务类型和字幕禁用要求。
 7. 离线预览请求并完成命中率预检，核对当前模型 schema、素材、连续性、时长、政策和未决项；任何硬性缺项先修复，不提交。
-8. 对每次具体生成先确认，再审查真实返回媒体；按缺陷根因做最小修订，同一 Markdown 的提示词、请求、响应和状态仅保留当前一份。
+8. 对每次具体生成先确认，再审查真实返回媒体；按缺陷根因做最小修订，同一 Markdown 保留一份当前提示词和一个生成记录表，每轮请求各记一行。
 9. 将验收通过的逐镜素材进入后期剪辑，完成声音、字幕、标识、母版导出和全片复核。
 
 
@@ -316,7 +318,7 @@ project/
 | [Seedance 2.5 文档](https://docs.volcengine.com/docs/ark/seedance-2-5?lang=zh) | Seedance 2.5 视频生成能力、素材、任务及 Draft 模式说明（Draft 不支持 2.5 Flash）；离线快照：`references/official/seedance-2-5.md`。 |
 | [Seedance 2.5 提示词指南](https://docs.volcengine.com/docs/ark/seedance-2-5-prompt-guide?lang=zh) | Seedance 视频提示词结构和创作建议；离线快照：`references/official/seedance-2-5-prompt-guide.md`。 |
 | [视频生成任务 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh) | 创建视频生成任务的 API 参数与请求结构；离线快照：`references/official/create-video-generation-task-api.md`。 |
-| [角色音色台账模板](references/templates/tones.md) | 复制到每个项目的 `tones/tones.md`，登记角色、固定 `speaker_id`、`voice_spec` 和样音路径。 |
+| [角色音色台账模板](references/templates/tones.md) | 复制到每个项目的 `tones/tones.md`，登记角色、固定 `speaker_id`、`voice_spec`、样音路径和可选备注。 |
 | [查询视频生成任务 API](https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh) | 查询异步视频任务状态与结果；离线快照：`references/official/get-video-generation-task-api.md`。 |
 | [Seedream 提示词手册](https://jimeng.jianying.com/tutorials/seedream-5-5/) | Seedream 图像提示词与生成效果建议；离线副本：`references/official/seedream-prompt-manual.html`。 |
 | [微短剧管理办法（2026）](https://www.nrta.gov.cn/art/2026/7/31/art_1588_73827.html) | 微短剧管理与发行相关要求；离线副本：`references/official/policies/policy-microdrama-2026.html`。 |
