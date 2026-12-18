@@ -144,9 +144,12 @@ project/
 ├── assets/                十类资产描述 md（角色、服装、场景、道具、武器、机械、动物、动作、特效、声音）
 ├── reference/             参考图与接力帧
 │   ├── character/         角色参考图
+│   ├── costume/           服装参考图
 │   ├── scene/             场景参考图
+│   ├── props/             道具参考图
 │   ├── weapons/           武器参考图
 │   ├── machines/          机械参考图
+│   ├── animals/           动物参考图
 │   └── relay/             接力帧
 ├── video/                 生成的镜头视频
 ├── publish/               发布产物：info.md 与抖音/红果封面
@@ -191,7 +194,7 @@ project/
 
 完整制作按阶段依次推进：编剧完成剧本 → 导演依据剧本、平台提示词规则和政策要求编写详细资产 Markdown → 按资产描述生成并验收参考图 → 按资产声音设定使用 Ark 支持且当前身份已开通的 TTS 模型生成角色音色 MP3，并在 `tones/tones.md` 绑定角色与固定音色 → 依据剧本、资产、参考图和音色绑定编写详细分镜 Markdown → 参考图、音色绑定、分镜全部完成并通过预检后，才提交视频生成。任何上游修改都要复核受影响的下游产物。
 
-剧情里会出现在画面或声音中、需要跨场次保持一致的内容，由导演在剧本定稿后整理为资产描述，保存在项目的 `assets/` 下。每个条目只提供其所属文件模型的专用描述：character、weapons、machines、scene 提供符合当前 Seedream 提示词规则和政策要求的详细图像描述；props、costume、animals、actions、sound、effects 提供符合当前 Seedance 规则和政策要求的详细描述，同一文件内两类描述不得并存。
+剧情里会出现在画面或声音中、需要跨场次保持一致的内容，由导演在剧本定稿后整理为资产描述，保存在项目的 `assets/` 下。每个条目只提供其所属文件模型的专用描述：character、weapons、machines、scene、props、costume、animals 提供符合当前 Seedream 提示词规则和政策要求的详细图像描述；actions、sound、effects 提供符合当前 Seedance 规则和政策要求的详细描述，同一文件内两类描述不得并存。
 
 | 文件 | 内容 |
 |---|---|
@@ -206,7 +209,7 @@ project/
 | `effects.md` | 火花、烟雾、破碎效果等；实拍或后期制作 |
 | `sound.md` | 雨声、爆炸声等环境声音与动作声 |
 
-- **分类规范**：`character.md`、`weapons.md`、`machines.md`、`scene.md` 分别按 Ark CLI Seedream 的角色、武器、机械、场景用途编写规格、属性与 `Seedream参考图描述`；`props.md`、`costume.md`、`animals.md` 按 Seedance 的道具、服装、动物用途编写规格、属性与 `Seedance视频描述`；`actions.md` 覆盖 Seedance 动作与打斗，`sound.md` 覆盖声音，`effects.md` 覆盖特效。同一资产 md 内 Seedream 与 Seedance 描述不得并存；机械与动物特征并存的对象只归入 `machines.md`。具体字段见 [资产分类规则](references/assets.md#按文件确定模型与描述要求)。这些是本 skill 的 Markdown 编写约定。
+- **分类规范**：`character.md`、`weapons.md`、`machines.md`、`scene.md`、`props.md`、`costume.md`、`animals.md` 分别按 Ark CLI Seedream 的角色、武器、机械、场景、道具、服装、动物用途编写规格、属性与 `Seedream参考图描述`；`actions.md` 覆盖 Seedance 动作与打斗，`sound.md` 覆盖声音，`effects.md` 覆盖特效，这三类写 `Seedance视频描述`。同一资产 md 内 Seedream 与 Seedance 描述不得并存；机械与动物特征并存的对象只归入 `machines.md`。具体字段见 [资产分类规则](references/assets.md#按文件确定模型与描述要求)。这些是本 skill 的 Markdown 编写约定。
 - **条目**：每个资产一个条目，包含用途、类别与状态、出场场次、规格、属性、对应模型的专用提示词描述、变化与备注。所属模型的专用描述必填，同一文件不写另一模型的描述。描述必须详细、可直接用于提示词，并符合当期平台规则与政策要求。分镜取用本镜可见特征与适用状态。
 - **文件编码**：项目 Markdown（尤其 `assets/*.md`）统一使用 UTF-8 无 BOM；写入后严格按 UTF-8 回读并核对中文。发现字面问号或乱码时先找权威原稿/备份，不能靠重新编码恢复已被 `?` 替换的文字。详见 [references/assets.md](references/assets.md)。
 - 文件写入可先把完整 Markdown 保存为 UTF-8 源文件，再运行 `python scripts/write_utf8_markdown.py 源文件.md assets/character.md`；该工具会拦截无效编码、BOM、替换字符和疑似问号乱码。
@@ -299,7 +302,7 @@ project/
 ### 常见制作流程
 
 1. 编写或返修剧本，锁定故事事实和每集时长。
-2. 剧本定稿后由导演依据剧本和当前平台提示词规则、政策要求编写资产 Markdown；每个文件只写所属模型的详细描述（Seedream：character、weapons、machines、scene；Seedance：props、costume、animals、actions、sound、effects）。资产、分镜等文件已存在时，沿用、替换或删除须先询问用户。
+2. 剧本定稿后由导演依据剧本和当前平台提示词规则、政策要求编写资产 Markdown；每个文件只写所属模型的详细描述（Seedream：character、weapons、machines、scene、props、costume、animals；Seedance：actions、sound、effects）。资产、分镜等文件已存在时，沿用、替换或删除须先询问用户。
 3. 按资产描述生成参考图并验收；未通过的图片不得作为已确认基准传入视频任务。
 4. 按资产中的角色声音设定，使用 Ark 支持且当前身份已开通并已核对 schema 的 TTS/语音模型生成角色音色 MP3，试听确认并在 `tones/tones.md` 登记角色、固定 speaker 与音频文件的绑定；全片复用已确认文件。
 5. 参考图和音色绑定完成后，导演依据定稿剧本与资产编写分镜 Markdown；逐镜 Seedance 提示词遵循当前规则与政策，清楚写明主体状态、空间关系、动作因果与顺序、摄影、对白和现场声音。

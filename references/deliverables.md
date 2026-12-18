@@ -3,7 +3,7 @@
 路径和 EP 编号仅为通用示例；项目 AGENTS.md 或用户给出的现行规范优先，不得把通用示例路径套用于已有项目。
 新项目目录建议为 novel/、screenplay/、settings/、storyboard/、assets/、reference/{character,scene,weapons,machines,relay}/、video/、publish/、evidence/、editing/、official/、scripts/、tones/。已有项目若使用 `参考图/`、`creator-center/`、`reference-images/` 等旧目录名，同样遵循项目规范。scripts/ 存放项目代理运行逻辑的全部辅助代码（python、shell、html 等脚本），不放进 assets/、storyboard/ 或 reference/ 等内容目录。项目内缓存的官方文档统一放在 official/，并在 official/sources.json 登记来源 URL、检索日期与文件状态。
 
-assets/ 存放资产的文字描述 md：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md，内容与规则见 [assets.md](assets.md)。reference/ 的子目录与四类 Seedream 资产 md（character、scene、weapons、machines）对应；relay/ 只放接力帧；costume、props、animals 属 Seedance 类资产，不从其 md 生成参考图，actions、effects、sound 也没有参考图子目录。使用早期类别目录名（scenes/、items/、machinery/ 等）的已有项目，按项目 AGENTS.md 处理，未经确认不改名或迁移。画幅与分辨率默认横屏 16:9（竖屏 9:16），图片总像素不超过 261 万像素，视频 720p；项目或用户可指定平台支持的其他规格，并让参考图、分镜、封面与成片导出保持同一画幅。
+assets/ 存放资产的文字描述 md：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md，内容与规则见 [assets.md](assets.md)。reference/ 的子目录与七类 Seedream 资产 md（character、costume、scene、props、weapons、machines、animals）对应；relay/ 只放接力帧；actions、effects、sound 没有参考图子目录。使用早期类别目录名（scenes/、items/、machinery/ 等）的已有项目，按项目 AGENTS.md 处理，未经确认不改名或迁移。画幅与分辨率默认横屏 16:9（竖屏 9:16），图片总像素不超过 261 万像素，视频 720p；项目或用户可指定平台支持的其他规格，并让参考图、分镜、封面与成片导出保持同一画幅。
 
 evidence/ 由用户自行存放上架所需的证明材料，例如操作截图、软件著作权登记证书或申请材料、授权书、备案与资质文件等。这些文件由用户提供和维护，agent 不代为生成、修改或伪造，也不判断其真伪；交付时只核对清单是否齐全、文件能否打开，并提示缺失项，供后续上架使用。
 
@@ -19,8 +19,8 @@ publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核
 完整制作按以下阶段门依次推进：
 
 1. **剧本定稿**：编剧完成剧本，锁定集/场编号、故事事实、对白、动作和时长；完成剧本自身的连续性与时长检查。
-2. **资产 Markdown**：导演只依据定稿剧本和当期平台提示词规则、政策要求编制 `assets/*.md`。每项列出用途和出场场次，并按文件所属模型写详细描述：character、weapons、machines、scene 写 `Seedream参考图描述`，props、costume、animals、actions、sound、effects 写 `Seedance视频描述`，同一 md 内两类描述不得并存。资产或分镜文件已存在时，沿用、替换或删除须先询问用户。完成剧本与资产的双向核对，并记录尚未确定的事项。
-3. **参考图**：按 character、weapons、machines、scene 资产中的 Seedream 描述生成对应参考图；逐张检查是否符合资产身份、状态和政策要求，验收通过后登记为可用于后续视频的基准。未通过或尚未生成的图不得标成已验收。
+2. **资产 Markdown**：导演只依据定稿剧本和当期平台提示词规则、政策要求编制 `assets/*.md`。每项列出用途和出场场次，并按文件所属模型写详细描述：character、weapons、machines、scene、props、costume、animals 写 `Seedream参考图描述`，actions、sound、effects 写 `Seedance视频描述`，同一 md 内两类描述不得并存。资产或分镜文件已存在时，沿用、替换或删除须先询问用户。完成剧本与资产的双向核对，并记录尚未确定的事项。
+3. **参考图**：按 character、costume、scene、props、weapons、machines、animals 资产中的 Seedream 描述生成对应参考图；逐张检查是否符合资产身份、状态和政策要求，验收通过后登记为可用于后续视频的基准。未通过或尚未生成的图不得标成已验收。
 4. **角色音色**：依据资产中的角色声音设定，用 Ark 支持且当前身份已开通、并已核对 action/schema 的 TTS/语音模型生成固定样音 MP3；试听确认后在 `tones/tones.md` 绑定角色、speaker（若适用）、`voice_spec` 和 `tone_path`，并在备注记录来源、版本及确认状态。缺失或未确认的角色音色保持待办状态。
 5. **分镜 Markdown**：参考图和音色绑定完成后，导演依据定稿剧本与资产编写逐镜分镜。每镜绑定所用资产及状态、参考图和角色音色；Seedance 提示词按当期规则和政策要求，具体描述主体、空间、动作因果和时间顺序、摄影、对白归属、现场声音及首尾状态，并通过分镜预检。
 6. **视频生成**：逐镜确认参考图已验收、所需音色已绑定、分镜提示词已通过检查，且模型 schema、输入素材和生成授权均已确认，之后才提交视频任务。
@@ -37,6 +37,6 @@ publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核
 
 ## 图片提示词文件
 
-图片主目录为 `$项目目录/reference/`，按 character、scene、weapons、machines 分类；接力图放 relay/。服装、道具、动物如需单独参考图，按项目约定另建子目录，用资产 md 之外的图片提示词生成。每张目标图在对应子目录保存同基名 Markdown，例如 `EP001-S001-K.md` 对应 `EP001-S001-K.png`。图片 Markdown 中提示词始终只有一份当前版本，用户修改时原位更新。每次实际生成各有一张独立记录表，列为“记录项｜内容”，该表内记录完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；同一异步任务轮询时更新所属表，不另开表。不得概述或虚构；实际 API body 只含当前模型 schema 支持的原生字段。请求、响应及状态记录在 Markdown，不另存同基名 `.response.json` 或 `.execution.json`。若需登记图片落盘路径和媒体验收结果，另用项目记录表登记，不混作 Ark 响应字段。
+图片主目录为 `$项目目录/reference/`，按 character、costume、scene、props、weapons、machines、animals 分类；接力图放 relay/。每张目标图在对应子目录保存同基名 Markdown，例如 `EP001-S001-K.md` 对应 `EP001-S001-K.png`。图片 Markdown 中提示词始终只有一份当前版本，用户修改时原位更新。每次实际生成各有一张独立记录表，列为“记录项｜内容”，该表内记录完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；同一异步任务轮询时更新所属表，不另开表。不得概述或虚构；实际 API body 只含当前模型 schema 支持的原生字段。请求、响应及状态记录在 Markdown，不另存同基名 `.response.json` 或 `.execution.json`。若需登记图片落盘路径和媒体验收结果，另用项目记录表登记，不混作 Ark 响应字段。
 
 接力帧和用户单独生成的首帧、尾帧、关键帧统一使用 `EP001-S001-F.png`、`EP001-S001-L.png`、`EP001-S001-K.png`；拆镜时使用 `EP001-S001-001-F.png` 等镜号后缀格式。F=First、L=Last、K=关键帧。只登记实际生成或用户提供的图，检查真实文件编码；如来源为 JPEG 尾帧，解码后重编码成 PNG，不可只改扩展名。
