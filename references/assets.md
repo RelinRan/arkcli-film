@@ -18,7 +18,7 @@
 
 ## 目录与参考图
 
-`reference/` 的子目录为 characters/、scenes/、weapons/、props/、animals/、relay/，与五类 Seedream 资产 md 对应；服装与机械不再单独设类或建目录，其参考图统一放在 props/。relay/ 只存放接力帧，没有对应 md；actions、effects、sound 只有文字描述，没有参考图子目录。已有项目若使用 `参考图/`、`reference-images/` 等目录名或旧的单数目录名，遵循项目规范，不擅自迁移。资产的参考图放在对应子目录；请求 JSON 直接以 ```json 代码块记录在对应资产 Markdown 的生成记录中，不再单独保存请求 .json 文件。
+`reference/` 的子目录为 characters/、scenes/、weapons/、props/、animals/、relay/，与五类 Seedream 资产 md 对应；服装与机械不再单独设类或建目录，其参考图统一放在 props/。relay/ 只存放接力帧，没有对应 md；actions、effects、sound 只有文字描述，没有参考图子目录。已有项目若使用 `参考图/`、`reference-images/` 等目录名或旧的单数目录名，遵循项目规范，不擅自迁移。资产的参考图放在对应子目录；请求 JSON 直接以 `json` 代码块记录在对应资产 Markdown 的生成记录中，不再单独保存请求 .json 文件。
 
 | 文件 | 专用模型 | 内容 | 参考图子目录 |
 |---|---|---|---|
