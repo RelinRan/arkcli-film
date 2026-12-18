@@ -30,16 +30,35 @@ def json_hash(value):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-JSON_BLOCK_RE = re.compile(r"```json[ \t]*\r?\n(.*?)\r?\n```", re.S)
+JSON_BLOCK_RE = re.compile(r"[ \t]*```json[ \t]*\r?\n(.*?)[ \t]*\r?\n[ \t]*```", re.S)
+HEADING_RE = re.compile(r"^#{1,6}\s+(.*)$", re.M)
 
 
 def request_from_markdown(path):
-    """Extract the first fenced JSON request body from a Markdown record."""
+    """Extract the request body from a Markdown record.
+
+    Prefers a ```json block placed under a heading that mentions the request
+    (请求/request), so example blocks elsewhere in the document are not picked
+    up by mistake; otherwise falls back to the first ```json block.
+    """
     text = Path(path).read_text(encoding="utf-8-sig")
-    match = JSON_BLOCK_RE.search(text)
-    if not match:
-        raise ValueError(f"no fenced ```json request block found in {path}")
-    return json.loads(match.group(1))
+    candidates = []
+    for heading in HEADING_RE.finditer(text):
+        title = heading.group(1)
+        if "请求" not in title and "request" not in title.lower():
+            continue
+        start = heading.end()
+        following = HEADING_RE.search(text, start)
+        section = text[start:following.start() if following else len(text)]
+        block = JSON_BLOCK_RE.search(section)
+        if block:
+            candidates.append(block.group(1))
+    if not candidates:
+        block = JSON_BLOCK_RE.search(text)
+        if not block:
+            raise ValueError(f"no fenced ```json request block found in {path}")
+        candidates.append(block.group(1))
+    return json.loads(candidates[0])
 
 
 def load_request_body(request_path, embedded_body):

@@ -42,6 +42,25 @@ class MarkdownRequestTests(unittest.TestCase):
             self.assertEqual(body, {"model": "embedded"})
             self.assertEqual(film.load_request_body(path, None), {"model": "file"})
 
+    def test_prefers_block_under_request_heading(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "P001.md"
+            path.write_text(
+                "# P001\n\n## 示例\n\n```json\n{\"model\": \"example\"}\n```\n\n"
+                "## 请求 JSON\n\n```json\n{\"model\": \"real\"}\n```\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(film.request_from_markdown(path), {"model": "real"})
+
+    def test_accepts_indented_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "P001.md"
+            path.write_text(
+                "# P001\n\n- 请求体:\n\n  ```json\n  {\"model\": \"indented\"}\n  ```\n",
+                encoding="utf-8",
+            )
+            self.assertEqual(film.request_from_markdown(path), {"model": "indented"})
+
 
 class WatermarkWarningTests(unittest.TestCase):
     def test_missing_watermark_warns(self):
