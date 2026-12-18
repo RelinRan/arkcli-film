@@ -1,9 +1,9 @@
 # 项目与创作者中心交付
 
 路径和 EP 编号仅为通用示例；项目 AGENTS.md 或用户给出的现行规范优先，不得把通用示例路径套用于已有项目。
-新项目目录建议为 novel/、screenplay/、settings/、storyboard/、assets/、reference/{character,costume,scene,props,weapons,machines,animals,relay}/、video/、publish/、evidence/、editing/、official/、back/、record/、music/、scripts/、tones/。已有项目若使用 `参考图/`、`creator-center/`、`reference-images/` 等旧目录名，同样遵循项目规范。scripts/ 存放项目代理运行逻辑的全部辅助代码（python、shell、html 等脚本），不放进 assets/、storyboard/ 或 reference/ 等内容目录。settings/ 存放用户自己的平台凭证与配置，主要为 JSON 格式（如 Ark API Key、CLI profile、其他平台凭证或运行参数），由用户提供和维护。agent 只读取本次需要的配置项，不把密钥明文写进对话、Markdown 记录、提示词、请求 JSON 或 record/ 日志（日志只记配置文件名或字段名），不复制到 assets/、storyboard/ 等内容目录，也不纳入交付物；提交或同步仓库前确认凭证文件未进入版本控制，必要时在项目 .gitignore 中忽略 settings/ 下的凭证文件。music/ 存放用户自己的音乐相关文件，方便后续视频剪辑使用。该目录由用户维护，agent 不生成、不修改其中的音乐；这些文件不写入 Seedream/Seedance 提示词或请求 JSON，生成视频仍不加主题音乐和 BGM，配乐只在 sound.md 的“配乐建议（不进入生成）”小节或后期资料中记录，音乐版权与使用授权由用户自行确认。back/ 只作备份：覆盖、替换或删除已有文件前，先把原文件复制到 back/（文件名带时间戳或版本标记，不覆盖既有备份）；备份不参与生成和交付，恢复时说明来源与时间。record/ 记录操作过程，便于溯源和快速定位问题：每次生成提交、资产/分镜/请求变更、文件替换或删除、验收结论都在 record/ 追加一条，写明时间、操作者、涉及文件、请求或任务 ID、结果与原因；这些记录是项目资料，不写入 Ark 请求字段。项目内缓存的官方文档统一放在 official/，并在 official/sources.json 登记来源 URL、检索日期与文件状态。
+新项目目录建议为 novel/、screenplay/、settings/、storyboard/、assets/、reference/{characters,scenes,weapons,props,animals,relay}/、video/、publish/、evidence/、editing/、official/、back/、record/、music/、scripts/、tones/。已有项目若使用 `参考图/`、`creator-center/`、`reference-images/` 等旧目录名，同样遵循项目规范。scripts/ 存放项目代理运行逻辑的全部辅助代码（python、shell、html 等脚本），不放进 assets/、storyboard/ 或 reference/ 等内容目录。settings/ 存放用户自己的平台凭证与配置，主要为 JSON 格式（如 Ark API Key、CLI profile、其他平台凭证或运行参数），由用户提供和维护。agent 只读取本次需要的配置项，不把密钥明文写进对话、Markdown 记录、提示词、请求 JSON 或 record/ 日志（日志只记配置文件名或字段名），不复制到 assets/、storyboard/ 等内容目录，也不纳入交付物；提交或同步仓库前确认凭证文件未进入版本控制，必要时在项目 .gitignore 中忽略 settings/ 下的凭证文件。music/ 存放用户自己的音乐相关文件，方便后续视频剪辑使用。该目录由用户维护，agent 不生成、不修改其中的音乐；这些文件不写入 Seedream/Seedance 提示词或请求 JSON，生成视频仍不加主题音乐和 BGM，配乐只在 sound.md 的“配乐建议（不进入生成）”小节或后期资料中记录，音乐版权与使用授权由用户自行确认。back/ 只作备份：覆盖、替换或删除已有文件前，先把原文件复制到 back/（文件名带时间戳或版本标记，不覆盖既有备份）；备份不参与生成和交付，恢复时说明来源与时间。record/ 记录操作过程，便于溯源和快速定位问题：每次生成提交、资产/分镜/请求变更、文件替换或删除、验收结论都在 record/ 追加一条，写明时间、操作者、涉及文件、请求或任务 ID、结果与原因；这些记录是项目资料，不写入 Ark 请求字段。项目内缓存的官方文档统一放在 official/，并在 official/sources.json 登记来源 URL、检索日期与文件状态。
 
-assets/ 存放资产的文字描述 md：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md，内容与规则见 [assets.md](assets.md)。reference/ 的子目录与七类 Seedream 资产 md（character、costume、scene、props、weapons、machines、animals）对应；relay/ 只放接力帧；actions、effects、sound 没有参考图子目录。使用早期类别目录名（scenes/、items/、machinery/ 等）的已有项目，按项目 AGENTS.md 处理，未经确认不改名或迁移。画幅与分辨率默认横屏 16:9（竖屏 9:16），图片总像素不超过 261 万像素，视频 720p；项目或用户可指定平台支持的其他规格，并让参考图、分镜、封面与成片导出保持同一画幅。
+assets/ 存放资产的文字描述 md：character.md、scene.md、weapons.md、props.md、animals.md、actions.md、effects.md、sound.md（服装与机械归入 props.md，不单独设文件），内容与规则见 [assets.md](assets.md)。reference/ 的子目录与五类 Seedream 资产 md（characters、scenes、weapons、props、animals）对应；服装与机械的参考图统一放 props/；relay/ 只放接力帧；actions、effects、sound 没有参考图子目录。使用早期类别目录名（scenes/、items/、machinery/ 等）的已有项目，按项目 AGENTS.md 处理，未经确认不改名或迁移。画幅与分辨率默认横屏 16:9（竖屏 9:16），图片总像素不超过 261 万像素，视频 720p；项目或用户可指定平台支持的其他规格，并让参考图、分镜、封面与成片导出保持同一画幅。
 
 evidence/ 由用户自行存放上架所需的证明材料，例如操作截图、软件著作权登记证书或申请材料、授权书、备案与资质文件等。这些文件由用户提供和维护，agent 不代为生成、修改或伪造，也不判断其真伪；交付时只核对清单是否齐全、文件能否打开，并提示缺失项，供后续上架使用。
 
@@ -19,8 +19,8 @@ publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核
 完整制作按以下阶段门依次推进：
 
 1. **剧本定稿**：编剧完成剧本，锁定集/场编号、故事事实、对白、动作和时长；完成剧本自身的连续性与时长检查。
-2. **资产 Markdown**：导演只依据定稿剧本和当期平台提示词规则、政策要求编制 `assets/*.md`。每项列出用途和出场场次，并按文件所属模型写详细描述：character、weapons、machines、scene、props、costume、animals 写 `[SEEDREAM]提示词`，actions、sound、effects 写 `[SEEDANCE]提示词`，同一 md 内两类描述不得并存。资产或分镜文件已存在时，沿用、替换或删除须先询问用户。完成剧本与资产的双向核对，并记录尚未确定的事项。
-3. **参考图**：按 character、costume、scene、props、weapons、machines、animals 资产中的 Seedream 描述生成对应参考图；逐张检查是否符合资产身份、状态和政策要求，验收通过后登记为可用于后续视频的基准。未通过或尚未生成的图不得标成已验收。
+2. **资产 Markdown**：导演只依据定稿剧本和当期平台提示词规则、政策要求编制 `assets/*.md`。每项列出用途和出场场次，并按文件所属模型写详细描述：character、weapons、scene、props、animals 写 `[SEEDREAM]提示词`，actions、sound、effects 写 `[SEEDANCE]提示词`，同一 md 内两类描述不得并存。资产或分镜文件已存在时，沿用、替换或删除须先询问用户。完成剧本与资产的双向核对，并记录尚未确定的事项。
+3. **参考图**：按 character、scene、weapons、props、animals 资产中的 Seedream 描述生成对应参考图；逐张检查是否符合资产身份、状态和政策要求，验收通过后登记为可用于后续视频的基准。未通过或尚未生成的图不得标成已验收。
 4. **角色音色**：依据资产中的角色声音设定，用 Ark 支持且当前身份已开通、并已核对 action/schema 的 TTS/语音模型生成固定样音 MP3；试听确认后在 `tones/tones.md` 绑定角色、speaker（若适用）、`voice_spec` 和 `tone_path`，并在备注记录来源、版本及确认状态。缺失或未确认的角色音色保持待办状态。
 5. **分镜 Markdown**：参考图和音色绑定完成后，导演依据定稿剧本与资产编写逐镜分镜。每镜绑定所用资产及状态、参考图和角色音色；Seedance 提示词按当期规则和政策要求，具体描述主体、空间、动作因果和时间顺序、摄影、对白归属、现场声音及首尾状态，并通过分镜预检。
 6. **视频生成**：逐镜确认参考图已验收、所需音色已绑定、分镜提示词已通过检查，且模型 schema、输入素材和生成授权均已确认，之后才提交视频任务。
@@ -37,6 +37,6 @@ publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核
 
 ## 图片提示词文件
 
-图片主目录为 `$项目目录/reference/`，按 character、costume、scene、props、weapons、machines、animals 分类；接力图放 relay/。每张目标图在对应子目录保存同基名 Markdown，例如 `EP001-S001-K.md` 对应 `EP001-S001-K.png`。图片 Markdown 中提示词始终只有一份当前版本，用户修改时原位更新。每次实际生成各有一张独立记录表，列为“记录项｜内容”，该表内记录完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；同一异步任务轮询时更新所属表，不另开表。不得概述或虚构；实际 API body 只含当前模型 schema 支持的原生字段。请求、响应及状态记录在 Markdown，不另存同基名 `.response.json` 或 `.execution.json`。若需登记图片落盘路径和媒体验收结果，另用项目记录表登记，不混作 Ark 响应字段。
+图片主目录为 `$项目目录/reference/`，按 characters、scenes、weapons、props、animals 分类（服装与机械的参考图放 props/）；接力图放 relay/。每张目标图在对应子目录保存同基名 Markdown，例如 `EP001-S001-K.md` 对应 `EP001-S001-K.png`。图片 Markdown 中提示词始终只有一份当前版本，用户修改时原位更新。每次实际生成各有一张独立记录表，列为“记录项｜内容”，该表内记录完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；同一异步任务轮询时更新所属表，不另开表。不得概述或虚构；实际 API body 只含当前模型 schema 支持的原生字段。请求、响应及状态记录在 Markdown，不另存同基名 `.response.json` 或 `.execution.json`。若需登记图片落盘路径和媒体验收结果，另用项目记录表登记，不混作 Ark 响应字段。
 
 接力帧和用户单独生成的首帧、尾帧、关键帧统一使用 `EP001-S001-F.png`、`EP001-S001-L.png`、`EP001-S001-K.png`；拆镜时使用 `EP001-S001-001-F.png` 等镜号后缀格式。F=First、L=Last、K=关键帧。只登记实际生成或用户提供的图，检查真实文件编码；如来源为 JPEG 尾帧，解码后重编码成 PNG，不可只改扩展名。

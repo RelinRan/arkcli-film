@@ -8,7 +8,7 @@ A skill for short-drama development and editing, directing, storyboards, asset c
 
 - Screenplay writing and revision. Episode duration is configurable; 65–120 seconds is the default, and the agent asks whether to use it or a custom duration when the task does not specify one.
 - Tagged screenplay body format (`[ACTION]`, `[DIALOGUE]`, `[PARENTHETICAL]`, `[TRANSITION]`) for searching and editing by line type.
-- An asset library: text descriptions for characters, costumes, scenes, props, weapons, machines, animals, actions, effects, and sounds, kept in sync with the screenplay's episodes and scenes and written to be used directly in Seedream/Seedance prompts.
+- An asset library: text descriptions for characters, scenes, props (including costumes and machines), weapons, animals, actions, effects, and sounds, kept in sync with the screenplay's episodes and scenes and written to be used directly in Seedream/Seedance prompts.
 - Director-led shot design and storyboard continuity.
 - Screenplay diagnosis and revision, pre-generation shot checks, media-defect triage, and video delivery review.
 - Seedream image and Seedance video request JSON, with reusable Ark CLI execution helpers.
@@ -141,14 +141,12 @@ project/
 ├── screenplay/            episode screenplays
 ├── settings/              the user's platform credentials and configuration (JSON)
 ├── storyboard/            shot-by-shot storyboard Markdown
-├── assets/                ten asset description files (character, costume, scene, props, weapons, machines, animals, actions, effects, sound)
+├── assets/                eight asset description files (character, scene, weapons, props incl. costumes and machines, animals, actions, effects, sound)
 ├── reference/             reference images and relay frames
-│   ├── character/         character references
-│   ├── costume/           costume references
-│   ├── scene/             scene references
-│   ├── props/             prop references
+│   ├── characters/        character references
+│   ├── scenes/            scene references
 │   ├── weapons/           weapon references
-│   ├── machines/          machine references
+│   ├── props/             prop references (incl. costumes and machines)
 │   ├── animals/           animal references
 │   └── relay/             relay frames
 ├── video/                 generated shot videos
@@ -199,22 +197,20 @@ See [references/screenplay.md](references/screenplay.md) (Chinese).
 
 ### Asset library
 
-After the screenplay is complete and its story facts are locked, the director documents recurring visual and audio elements in the project's `assets/` folder. Each entry carries the detailed description required by its own file's model: Seedream reference-image descriptions for character, weapons, machines, scene, props, costumes, and animals; Seedance video descriptions for actions, sound, and effects. A single asset file never mixes Seedream and Seedance descriptions. Descriptions are checked against current platform prompt rules and policy requirements.
+After the screenplay is complete and its story facts are locked, the director documents recurring visual and audio elements in the project's `assets/` folder. Each entry carries the detailed description required by its own file's model: Seedream reference-image descriptions for character, weapons, scene, props (including costumes and machines), and animals; Seedance video descriptions for actions, sound, and effects. A single asset file never mixes Seedream and Seedance descriptions. Descriptions are checked against current platform prompt rules and policy requirements.
 
 | File | Contents |
 |---|---|
 | `character.md` | Leads, supporting roles, extras; appearance, age, special makeup |
-| `costume.md` | Everyday clothing, battle-worn clothing, wigs, wound makeup; different states of the same character |
 | `scene.md` | Living rooms, alleys, abandoned factories, and so on; interior or exterior, day or night, dressing requirements |
-| `props.md` | Letters, phones, keys, backpacks, and so on |
+| `props.md` | Props such as letters, phones, keys, and backpacks, plus costumes (everyday, battle-worn, wigs, wound makeup) and machines (cars, motorcycles, aircraft, mechanical creatures) |
 | `weapons.md` | Performance props such as knives and guns; appearance, scenes of use, damage state |
-| `machines.md` | Cars, motorcycles, aircraft, and so on |
 | `animals.md` | Cats, dogs, pets, and so on |
 | `actions.md` | Chases, falls, fights; participating characters, location, stunt-direction needs |
 | `effects.md` | Sparks, smoke, breakage; practical or post-production |
 | `sound.md` | Ambient and action sounds such as rain or explosions |
 
-- **Category rules**: `character.md`, `weapons.md`, `machines.md`, `scene.md`, `props.md`, `costume.md`, and `animals.md` use Ark CLI Seedream specifications, attributes, and reference-image descriptions for characters, weapons, machines, scenes, props, costumes, and animals. `actions.md` covers Seedance action and combat, `sound.md` covers sound, and `effects.md` covers effects. These are this skill's Markdown authoring conventions; see the [per-file requirements](references/assets.md#按文件确定模型与描述要求).
+- **Category rules**: `character.md`, `weapons.md`, `scene.md`, `props.md`, and `animals.md` use Ark CLI Seedream specifications, attributes, and reference-image descriptions for characters, weapons, scenes, props (including costumes and machines), and animals. `actions.md` covers Seedance action and combat, `sound.md` covers sound, and `effects.md` covers effects. These are this skill's Markdown authoring conventions; see the [per-file requirements](references/assets.md#按文件确定模型与描述要求).
 - **Entries**: each asset has one entry with its purpose, category and state, scene appearances, specifications, attributes, primary model's prompt description, and change notes. The description of the file's own model is required and must be detailed enough for its intended generation; the other model's description is never added to the same asset file. Storyboards reuse the visible features and state applicable to the current shot.
 - **File encoding**: project Markdown, especially `assets/*.md`, uses UTF-8 without a BOM. Read each write back as strict UTF-8 and check the Chinese text. If literal question marks or garbled text appear, recover from an authoritative source or backup; re-encoding cannot restore text already replaced with `?`. See [references/assets.md](references/assets.md).
 - For file-based authoring, stage the complete document in a UTF-8 source file and write it with `python scripts/write_utf8_markdown.py source.md assets/character.md`. The helper rejects invalid UTF-8, a BOM, replacement characters, and suspicious runs of question marks unless explicitly overridden.
@@ -242,7 +238,8 @@ Timing is reviewed again after any shot change. See [references/storyboard.md](r
 
 Prepare image and video prompts from the actual story, approved character and asset references, and the cached Seedream/Seedance guidance.
 
-- **Three views and transformation states**: character, weapon, and machine references default to three views (front, side, back). When a transformation or form-change state exists, assets add a separate entry and one extra reference image whose colors follow the pre-transformation baseline, also delivered as three views.
+- **Image layout and aspect ratio**: characters are shot as a single full-body front view, adding side, back, expression, and costume-detail views when needed (16:9, 9:16 for vertical projects); weapons sit centered with the full silhouette, plus side and structural close-ups (4:3); scenes use a wide establishing panorama (16:9); props, including costumes and machines, sit centered, with front, side, and back views for complex ones (4:3); animals use a single full-body view, plus side, face, and motion references (3:2, or 2:3 for tall builds).
+- **Transformation states**: when a transformation or form-change state exists, assets add a separate entry and one extra reference image whose colors follow the pre-transformation baseline.
 - **Character image prompts**: The project's visual baseline and character settings are read first, then the prompt is written for its purpose: model sheet, expression sheet, action sheet, costume detail, or video still. Appearance descriptions preserve the character's stable features and the applicable costume/state, and a prompt that uses reference images states what is referenced and what must stay unchanged.
 - **Aspect ratio and resolution**: Landscape 16:9 is the default for both images and video (9:16 for vertical projects). Images default to at most 2.61 megapixels and video to 720p. These are defaults only: the user may choose any other ratio or resolution the current image/video models support, verified against the current model documentation and CLI schema before the request.
 - **Image prompts**: describe composition, character or object identity, materials, lighting, and view requirements, with an aspect ratio that matches the target video.
@@ -272,7 +269,7 @@ A concise summary of the review points is in [references/policy.md](references/p
 
 ### Image generation and review
 
-Images generated from asset Markdown are organized by category under `reference/`: `character/`, `costume/`, `scene/`, `props/`, `weapons/`, `machines/`, and `animals/`, matching the Seedream asset files of the same name under `assets/`; relay frames are kept under `reference/relay/`.
+Images generated from asset Markdown are organized by category under `reference/`: `characters/`, `scenes/`, `weapons/`, `props/`, and `animals/`, matching the five Seedream asset files under `assets/` (costume and machine references live in `props/`); relay frames are kept under `reference/relay/`.
 
 - One editable native request JSON is stored beside each intended image.
 - The helper can preview a request offline or submit it to Ark once that specific generation is confirmed. Failed requests are not retried automatically, to avoid duplicate charges.
@@ -307,7 +304,7 @@ See [references/deliverables.md](references/deliverables.md) (Chinese).
 ### Typical production flow
 
 1. Complete and lock the screenplay, story facts, and episode duration.
-2. Have the director write the required asset Markdown from the locked screenplay and current platform prompt rules. Each file carries only its own model's detailed description (Seedream for character, weapons, machines, scene, props, costume, animals; Seedance for actions, sound, effects). When an asset or storyboard file already exists, ask before reusing, replacing, or deleting it.
+2. Have the director write the required asset Markdown from the locked screenplay and current platform prompt rules. Each file carries only its own model's detailed description (Seedream for character, weapons, scene, props, animals; Seedance for actions, sound, effects). When an asset or storyboard file already exists, ask before reusing, replacing, or deleting it.
 3. Generate reference images from the asset Markdown, review them, and mark approved images as the visual baselines for video.
 4. Generate each character's fixed voice sample MP3 from the asset voice description using an Ark-supported TTS model enabled for the current identity; verify its current model ID and schema first; review the sample and register the character-to-file binding, speaker information, and stable voice description in `tones/tones.md`.
 5. After the references and voice bindings are approved, write the shot-by-shot storyboard Markdown from the screenplay and assets. Make each Seedance prompt detailed, temporally ordered, executable within the shot duration, and compliant with current prompt rules and policy requirements.
