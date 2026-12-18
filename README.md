@@ -242,6 +242,7 @@ Timing is reviewed again after any shot change. See [references/storyboard.md](r
 
 Prepare image and video prompts from the actual story, approved character and asset references, and the cached Seedream/Seedance guidance.
 
+- **Three views and transformation states**: character, weapon, and machine references default to three views (front, side, back). When a transformation or form-change state exists, assets add a separate entry and one extra reference image whose colors follow the pre-transformation baseline, also delivered as three views.
 - **Character image prompts**: The project's visual baseline and character settings are read first, then the prompt is written for its purpose: model sheet, expression sheet, action sheet, costume detail, or video still. Appearance descriptions preserve the character's stable features and the applicable costume/state, and a prompt that uses reference images states what is referenced and what must stay unchanged.
 - **Aspect ratio and resolution**: Landscape 16:9 is the default for both images and video (9:16 for vertical projects). Images default to at most 2.61 megapixels and video to 720p. These are defaults only: the user may choose any other ratio or resolution the current image/video models support, verified against the current model documentation and CLI schema before the request.
 - **Image prompts**: describe composition, character or object identity, materials, lighting, and view requirements, with an aspect ratio that matches the target video.
