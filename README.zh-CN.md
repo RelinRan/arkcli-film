@@ -137,27 +137,27 @@ python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 
 ```text
 project/
-├── novel/
-├── screenplay/
-├── settings/
-├── storyboard/
-├── assets/
-├── reference/
-│   ├── character/
-│   ├── scene/
-│   ├── weapons/
-│   ├── machines/
-│   └── relay/
-├── video/
-├── publish/
+├── novel/                 原著与小说素材
+├── screenplay/            分集剧本
+├── settings/              故事与世界观设定
+├── storyboard/            逐镜分镜 Markdown
+├── assets/                十类资产描述 md（角色、服装、场景、道具、武器、机械、动物、动作、特效、声音）
+├── reference/             参考图与接力帧
+│   ├── character/         角色参考图
+│   ├── scene/             场景参考图
+│   ├── weapons/           武器参考图
+│   ├── machines/          机械参考图
+│   └── relay/             接力帧
+├── video/                 生成的镜头视频
+├── publish/               发布产物：info.md 与抖音/红果封面
 │   ├── info.md
 │   ├── hong-guo-cover.png
 │   └── dou-yin-cover.png
-├── evidence/
-├── editing/
-├── official/
-├── scripts/
-└── tones/
+├── evidence/              用户自己的上架材料（操作截图、软著、授权、备案等）
+├── editing/               后期剪辑工程与成片导出
+├── official/              官方文档本地缓存，附 sources.json
+├── scripts/               项目代理运行用的辅助脚本（python、shell、html 等）
+└── tones/                 角色固定音色 mp3 与 tones.md 台账
 ```
 
 这些是新项目的英文默认目录。`scripts/` 存放项目代理运行逻辑的全部辅助代码（python、shell、html 等脚本）；`official/` 存放项目需要的官方文档本地缓存；`evidence/` 由用户存放上架所需的操作截图、软件著作权登记文件、授权或备案材料等，agent 只核对清单，不代为生成或修改。处理现有项目时遵循其说明和当前素材位置；未经授权不要迁移已有素材。使用旧版类别目录名（`scenes/`、`items/`、`machinery/` 等）的已有项目，按其项目说明处理。

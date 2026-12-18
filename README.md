@@ -137,27 +137,27 @@ python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 
 ```text
 project/
-├── novel/
-├── screenplay/
-├── settings/
-├── storyboard/
-├── assets/
-├── reference/
-│   ├── character/
-│   ├── scene/
-│   ├── weapons/
-│   ├── machines/
-│   └── relay/
-├── video/
-├── publish/
+├── novel/                 source novel and material
+├── screenplay/            episode screenplays
+├── settings/              story and world settings
+├── storyboard/            shot-by-shot storyboard Markdown
+├── assets/                ten asset description files (character, costume, scene, props, weapons, machines, animals, actions, effects, sound)
+├── reference/             reference images and relay frames
+│   ├── character/         character references
+│   ├── scene/             scene references
+│   ├── weapons/           weapon references
+│   ├── machines/          machine references
+│   └── relay/             relay frames
+├── video/                 generated shot videos
+├── publish/               release outputs: info.md plus Douyin/Hongguo covers
 │   ├── info.md
 │   ├── hong-guo-cover.png
 │   └── dou-yin-cover.png
-├── evidence/
-├── editing/
-├── official/
-├── scripts/
-└── tones/
+├── evidence/              the user's own listing materials (screenshots, copyright certificates, authorizations, filings)
+├── editing/               post-production projects and exported masters
+├── official/              local official-document cache with sources.json
+├── scripts/               helper scripts the project agent runs (Python, shell, HTML, and similar)
+└── tones/                 fixed character voice samples and the tones.md ledger
 ```
 
 `scripts/` holds every helper script the project agent runs (Python, shell, HTML, and similar); `official/` holds the project's local cache of official documentation; `evidence/` holds the user's own listing materials, such as operation screenshots, software copyright certificates, authorizations, and filing documents — the agent only checks the inventory and never generates or alters them. These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
