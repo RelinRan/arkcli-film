@@ -6,7 +6,7 @@ A skill for short-drama development and editing, directing, storyboards, asset c
 
 ## Features
 
-- Screenplay writing and revision. Episode duration is configurable; 65–75 seconds is the default, and the agent asks whether to use it or a custom duration when the task does not specify one.
+- Screenplay writing and revision. Episode duration is configurable; 65–120 seconds is the default, and the agent asks whether to use it or a custom duration when the task does not specify one.
 - Tagged screenplay body format (`[AET]`, `[CDE]`, `[TAC]`, `[TSC]`) for searching and editing by line type.
 - An asset library: text descriptions for characters, costumes, scenes, props, weapons, machines, animals, actions, effects, and sounds, kept in sync with the screenplay's episodes and scenes and written to be used directly in Seedream/Seedance prompts.
 - Director-led shot design and storyboard continuity.
@@ -189,7 +189,7 @@ Every line of the screenplay body starts with a fixed tag so that lines can be s
 
 - **Development and episode breakdown**: For a new drama, define the genre, target audience, central conflict, and ending direction first, then structure the whole story and split it into episodes. Each episode states its goal, obstacle, key action, result or new information, and the hook it ends on.
 - **Adaptation and revision**: When adapting a novel or an old draft, use a plot-coverage table to map every story beat to its episode and scene. Before revising, diagnose the problems, rank them by impact, and locate each one to an episode, scene, or line.
-- **Duration**: Episode duration is set by the user or project; 65–75 seconds is the suggested default (not a hard limit, and it grows with the content), and the agent asks whether to use that default or a custom duration when the task leaves it open. Dialogue is estimated at natural speaking speed, with time allowed for action, reactions, and transitions, and the result is a per-scene timing plan. These are text estimates, not measured runtimes.
+- **Duration**: Episode duration is set by the user or project; 65–120 seconds is the suggested default (not a hard limit, and it grows with the content), and the agent asks whether to use that default or a custom duration when the task leaves it open. Dialogue is estimated at natural speaking speed, with time allowed for action, reactions, and transitions, and the result is a per-scene timing plan. These are text estimates, not measured runtimes.
 - **Fitting the content**: When the material does not fit, remove repeated information and reorder the pacing first; add episodes if it still does not fit. Story beats are not cut, dialogue is not sped up, and deaths, betrayals, or twists are not added for extra drama.
 - **Continuity**: Track character goals, what each character knows, injuries, prop ownership, the timeline, and unresolved setups, and check each episode against the previous one before writing it.
 - **Handoff**: The delivery notes which passages changed and why, what was preserved, and which facts the user still needs to decide.

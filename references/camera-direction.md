@@ -80,7 +80,7 @@ Time every shot from the actual performance and camera path, not from a desired 
 - time for the audience to recognize critical text, symbols, or visual evidence;
 - room tone and action sound through pauses, subject to project audio rules.
 
-Parallelize only events that can visibly and physically occur together. Sequential actions must receive sequential time. Never solve a duration mismatch by rushing dialogue, accelerating character movement, cutting off an emotional beat, or hiding a required reveal. Recalculate the shot and episode duration after any change. The episode must satisfy the duration selected by the user or project. If unspecified, default to 65–75 seconds and ask whether to use that default or a custom duration before episode breakdown. Report if the script cannot fit without changing story content.
+Parallelize only events that can visibly and physically occur together. Sequential actions must receive sequential time. Never solve a duration mismatch by rushing dialogue, accelerating character movement, cutting off an emotional beat, or hiding a required reveal. Recalculate the shot and episode duration after any change. The episode must satisfy the duration selected by the user or project. If unspecified, default to 65–120 seconds and ask whether to use that default or a custom duration before episode breakdown. Report if the script cannot fit without changing story content.
 
 ## 7. Design edits and transitions
 
@@ -131,6 +131,6 @@ Before delivery, check each item and revise failures:
 - Can dialogue, lip-sync, gesture, action, and camera timing all fit at natural speed?
 - Are cuts and same-scene handoffs executable from the real prior frame?
 - Are continuity, sound, model reference roles, and supported API fields correct?
-- Does the episode duration fit the user- or project-selected duration, using the 65–75 second default only when no duration was specified, without losing plot beats?
+- Does the episode duration fit the user- or project-selected duration, using the 65–120 second default only when no duration was specified, without losing plot beats?
 
 Record unresolved media-dependent items as pending review. Text review alone does not establish that generated camera motion, performance, sound, or continuity passed media inspection.
