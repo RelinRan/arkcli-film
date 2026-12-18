@@ -1,6 +1,6 @@
 ---
 name: arkcli-film
-description: 开发、评审、编辑和返修微短剧剧本，设计导演方案与分镜，维护同步资产，编写符合 Ark Seedream/Seedance 规格与内容政策的提示词并核验生成媒体，完成后期剪辑和成片交付；适用于短剧创作、剧本评审、政策自查和媒体制作项目。
+description: 开发、评审、编辑和返修微短剧剧本，设计导演方案与分镜，维护同步资产，编写符合 Ark Seedream/Seedance 规格与内容政策的提示词并核验生成媒体，把生成的视频交付到项目 video/ 目录；后期剪辑由用户在自己的视频软件中完成；适用于短剧创作、剧本评审、政策自查和媒体制作项目。
 ---
 
 # Ark CLI Film
@@ -31,10 +31,10 @@ description: 开发、评审、编辑和返修微短剧剧本，设计导演方�
 
 ## 工作模式与规则优先级
 
-检查 drama/短剧项目时，检查项目内相关剧本、设定、资产、分镜、提示词/请求文档及生成记录的编剧、导演、平台提示词规格和政策风险；发现可确定的问题，在授权项目范围内直接增删改并复核，不只列建议；但目标文件已存在时，沿用原文件、替换或删除须先询问用户，确认后再执行；替换或删除前先把原文件复制到 $项目文件夹/back/ 留存。按请求进入编剧/返修、剧本评审、导演分镜、图片提示词/JSON、视频提示词/JSON、成片剪辑/交付模式，分别读取 references/screenplay.md、review.md、storyboard.md、seedream-character-image-guide.md、generation.md、post-production.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
+检查 drama/短剧项目时，检查项目内相关剧本、设定、资产、分镜、提示词/请求文档及生成记录的编剧、导演、平台提示词规格和政策风险；发现可确定的问题，在授权项目范围内直接增删改并复核，不只列建议；但目标文件已存在时，沿用原文件、替换或删除须先询问用户，确认后再执行；替换或删除前先把原文件复制到 $项目文件夹/back/ 留存。按请求进入编剧/返修、剧本评审、导演分镜、图片提示词/JSON、视频提示词/JSON、视频交付模式，分别读取 references/screenplay.md、review.md、storyboard.md、seedream-character-image-guide.md、generation.md、post-production.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
 
 离线时可先用 references/official/ 文档作为工作底稿；它们不是当前契约。首次使用、CLI/schema 与快照不一致、模型或规则可能变化，以及音频/视频限制需要确认时，必须按 references/generation.md 核验当期官方资料和本机 CLI schema；无法取得实时资料就明确标注未核验，不把快照数值当作现行限制。Seedream 按 image-generation-api.md 的模型参数、输入限制和提示词长度要求；Seedance 按 create-video-generation-task-api.md、seedance-2-5.md 和 seedance-2-5-prompt-guide.md 的任务类型、素材 role、时长、比例、音频和提示词规则。优化建议不是 API 规范，须核对它仍匹配真实参考素材、剧情、人物连续性、项目音频约束及当前模型 schema。不得把提示词建议、工作流备注或本地路径写成 API 字段。
 
 政策自查要定位具体文本/镜头/素材、说明依据和风险、提出最小修订并复查；只报告文本初筛结果和待人工/平台核验事项，不承诺合规审批、备案、许可或发布通过。实际图片、视频或 Ark 语音/TTS 生成必须针对本次任务另获明确授权。
 
-正文标记只作用于剧情段落，标题与审校表除外。提示词和TTS移除标记，保留原句与语气。完整生产按严格阶段门推进，不并行越级：①编剧完成并锁定剧本与故事事实；②导演依据定稿剧本、当期平台提示词规则及政策要求，生成所需的 assets/ 资产 Markdown；每条资产须注明用途，并按 assets/ 的文件规则只写所属模型的专用描述（Seedream 类：character、weapons、machines、scene、props、costume、animals；Seedance 类：actions、sound、effects），同一文件不混写两类描述，写全、写具体；③按 Seedream 类资产 Markdown 生成参考图并验收；④按资产中的角色声音设定使用 TTS/语音模型生成角色样音 MP3，登记每个角色与固定音色文件的绑定关系到 tones/tones.md；⑤在剧本、资产、参考图和角色音色基准已确认后，导演依据剧本及 assets/ 编写 storyboard/ 分镜 Markdown；分镜提示词是后续视频生成的直接依据，逐镜提示词必须符合当期 Seedance 提示词规则和政策要求，详尽描述可见主体、状态、空间、动作因果与时间顺序、摄影运动、对白归属和现场声音；⑥参考图、音色绑定和分镜全部完成并通过预检后，才可用分镜提示词提交视频生成；⑦验收视频并进入后期。任何阶段发现上游事实或资产需变更，先更新其权威文件，再复核所有受影响的下游产物并重新通过对应阶段门。前一阶段未完成时列明缺项并停止依赖它的后续生成；用户仅委托其中一阶段时，不强制生成无关资产或媒体。资产、分镜、tones.md 等文件已存在时，沿用原文件、替换或删除都必须先询问用户，确认后再执行；未确认前只读取、比对和报告差异。剧本、资产、参考图、tones.md、分镜及生成记录必须使用同一角色/场景/资产 ID，并在交接时核对版本与状态。场次与多镜唯一编号、资产状态双向核对和时长同步见 references/screenplay.md、references/assets.md。
+正文标记只作用于剧情段落，标题与审校表除外。提示词和TTS移除标记，保留原句与语气。完整生产按严格阶段门推进，不并行越级：①编剧完成并锁定剧本与故事事实；②导演依据定稿剧本、当期平台提示词规则及政策要求，生成所需的 assets/ 资产 Markdown；每条资产须注明用途，并按 assets/ 的文件规则只写所属模型的专用描述（Seedream 类：character、weapons、machines、scene、props、costume、animals；Seedance 类：actions、sound、effects），同一文件不混写两类描述，写全、写具体；③按 Seedream 类资产 Markdown 生成参考图并验收；④按资产中的角色声音设定使用 TTS/语音模型生成角色样音 MP3，登记每个角色与固定音色文件的绑定关系到 tones/tones.md；⑤在剧本、资产、参考图和角色音色基准已确认后，导演依据剧本及 assets/ 编写 storyboard/ 分镜 Markdown；分镜提示词是后续视频生成的直接依据，逐镜提示词必须符合当期 Seedance 提示词规则和政策要求，详尽描述可见主体、状态、空间、动作因果与时间顺序、摄影运动、对白归属和现场声音；⑥参考图、音色绑定和分镜全部完成并通过预检后，才可用分镜提示词提交视频生成；⑦按 references/media-review.md 验收视频，验收通过后保存到 $项目文件夹/video/ 即完成交付；后期剪辑完全由用户在自己的视频软件中操作，agent 不做剪辑、字幕、混音与母版导出。任何阶段发现上游事实或资产需变更，先更新其权威文件，再复核所有受影响的下游产物并重新通过对应阶段门。前一阶段未完成时列明缺项并停止依赖它的后续生成；用户仅委托其中一阶段时，不强制生成无关资产或媒体。资产、分镜、tones.md 等文件已存在时，沿用原文件、替换或删除都必须先询问用户，确认后再执行；未确认前只读取、比对和报告差异。剧本、资产、参考图、tones.md、分镜及生成记录必须使用同一角色/场景/资产 ID，并在交接时核对版本与状态。场次与多镜唯一编号、资产状态双向核对和时长同步见 references/screenplay.md、references/assets.md。

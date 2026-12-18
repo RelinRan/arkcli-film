@@ -2,7 +2,7 @@
 
 # ArkCLI Film
 
-A skill for short-drama development and editing, directing, storyboards, asset continuity, Ark Seedream/Seedance media production, post-production delivery, and policy-aware review.
+A skill for short-drama development and editing, directing, storyboards, asset continuity, Ark Seedream/Seedance media production, video delivery, and policy-aware review.
 
 ## Features
 
@@ -10,7 +10,7 @@ A skill for short-drama development and editing, directing, storyboards, asset c
 - Tagged screenplay body format (`[ACTION]`, `[DIALOGUE]`, `[PARENTHETICAL]`, `[TRANSITION]`) for searching and editing by line type.
 - An asset library: text descriptions for characters, costumes, scenes, props, weapons, machines, animals, actions, effects, and sounds, kept in sync with the screenplay's episodes and scenes and written to be used directly in Seedream/Seedance prompts.
 - Director-led shot design and storyboard continuity.
-- Screenplay diagnosis and revision, pre-generation shot checks, media-defect triage, and post-production delivery review.
+- Screenplay diagnosis and revision, pre-generation shot checks, media-defect triage, and video delivery review.
 - Seedream image and Seedance video request JSON, with reusable Ark CLI execution helpers.
 - Policy-aware content review and cached official references for offline use.
 
@@ -157,7 +157,7 @@ project/
 │   ├── hong-guo-cover.png
 │   └── dou-yin-cover.png
 ├── evidence/              the user's own listing materials (screenshots, copyright certificates, authorizations, filings)
-├── editing/               post-production projects and exported masters
+├── editing/               the user's own editing projects (the agent does not write here)
 ├── official/              local official-document cache with sources.json
 ├── back/                   backups: original files kept before overwrite, replace, or delete
 ├── record/                 operation log: generations, changes, and reviews for traceability
@@ -288,9 +288,9 @@ One editable native request JSON is stored for each storyboard shot under `video
 - Returned video is checked against the shot plan: event order, camera movement, character facing and lip movement, dialogue ownership and pronunciation, continuity of actions and props, scene lighting, and visual defects. A missing relay frame, one that cannot be decoded, or one that does not match the next shot's handoff state is marked as not passed.
 - Keep exactly one current prompt section in each image/video Markdown file; update it in place when the user revises the prompt. Give each actual generation its own table recording the complete Ark request, Ark response, request hash, task ID, and status. The executor uses an HTML table for multiline JSON so newlines and pipe characters do not break the record. Update that table during asynchronous polling. Resolve active or unknown tasks by task ID before proceeding. Pass `--record-md` when the corresponding Markdown file is not adjacent to the request JSON. Identical completed request hashes are blocked; pass `--regenerate` only when a repeat paid call is intended.
 
-### Post-production and final delivery
+### Video delivery and post-production handover
 
-After shot media passes review, assemble a rough cut and fine cut from a locked edit list. Check continuity, dialogue and location sound, subtitles, AI-content labels, and usage rights, then export to the verified project or platform specifications and review the complete file. Do not use editing to conceal story or generation defects. If new media is necessary, identify the cause, change only the relevant input, and obtain authorization for that generation. See [references/post-production.md](references/post-production.md).
+A Seedance video is delivered as soon as it is saved under `$project/video/`: named by shot ID, consistent with its Markdown record, and counted only when Ark actually returned it and the download finished. Editing is entirely the user's job in their own video software; the agent does not cut, subtitle, mix, color, or export a master. It hands over the `video/` media, screenplay, storyboard, assets, voice ledger, music suggestions, and optional text materials such as a shot list, duration totals, and subtitle text. Do not use editing to conceal story or generation defects. If new media is necessary, identify the cause, change only the relevant input, and obtain authorization for that generation. See [references/post-production.md](references/post-production.md).
 
 ### Creator center and covers
 
@@ -313,7 +313,7 @@ See [references/deliverables.md](references/deliverables.md) (Chinese).
 6. Once reference images, voice bindings, and storyboard are complete, cross-check IDs, states, source lines, reference bindings, audio order, handoff mode, and current model input eligibility.
 7. Preview offline and complete the hit-rate preflight for current model schema, inputs, continuity, timing, policy, and open issues. Fix hard blockers before submission.
 8. Confirm each specific generation, inspect the actual media, and make the smallest root-cause revision. Keep one current prompt and one table per generation in each Markdown record.
-9. Assemble approved shot media in post, finish sound and subtitles, preserve required labels, export the master, and review the complete deliverable.
+9. Deliver the approved shot videos to `$project/video/` and hand over the screenplay, storyboard, assets, and voice ledger; the user performs all editing in their own video software.
 
 Do not start a dependent stage before its inputs are complete and approved. When an upstream fact or asset changes, update its source document and recheck all affected references, voice bindings, and storyboard prompts before video generation.
 
