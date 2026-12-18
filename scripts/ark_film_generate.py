@@ -582,7 +582,7 @@ def main():
             embedded_body = request_from_markdown(request_path)
         except (OSError, ValueError) as exc:
             parser.error(f"cannot read the request JSON block: {exc}")
-        markdown = request_path
+        markdown = args.record_md.resolve() if args.record_md else request_path
     else:
         markdown = args.record_md.resolve() if args.record_md else request_path.with_suffix(".md")
     if not markdown.is_file():

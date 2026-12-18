@@ -34,6 +34,14 @@ class MarkdownRequestTests(unittest.TestCase):
             with self.assertRaises(ValueError):
                 film.request_from_markdown(path)
 
+    def test_embedded_body_wins_over_file(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "req.json"
+            path.write_text('{"model": "file"}', encoding="utf-8")
+            body = film.load_request_body(path, {"model": "embedded"})
+            self.assertEqual(body, {"model": "embedded"})
+            self.assertEqual(film.load_request_body(path, None), {"model": "file"})
+
 
 class WatermarkWarningTests(unittest.TestCase):
     def test_missing_watermark_warns(self):
