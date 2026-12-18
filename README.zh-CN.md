@@ -273,7 +273,7 @@ project/
 
 ### 生图与图片审查
 
-由资产 md 生成的参考图按类别存放在 `reference/` 下的 `character/`、`scene/`、`weapons/`、`machines/`，与 `assets/` 下的同名 Seedream 资产 md 对应；接力帧放在 `reference/relay/`。服装、道具、动物资产 md 只含 Seedance 描述，不从其生成参考图；确需单独参考图时按项目约定另建子目录，用资产 md 之外的图片提示词生成。
+由资产 md 生成的参考图按类别存放在 `reference/` 下的 `character/`、`costume/`、`scene/`、`props/`、`weapons/`、`machines/`、`animals/`，与 `assets/` 下的同名 Seedream 资产 md 对应；接力帧放在 `reference/relay/`。
 
 - 每张目标图片旁保存一份可编辑的原生请求 JSON。
 - 辅助脚本可离线预览请求，也可在获得本次明确确认后提交 Ark。失败时不自动重试，以免重复计费。
