@@ -159,11 +159,13 @@ project/
 ├── evidence/              the user's own listing materials (screenshots, copyright certificates, authorizations, filings)
 ├── editing/               post-production projects and exported masters
 ├── official/              local official-document cache with sources.json
+├── back/                   backups: original files kept before overwrite, replace, or delete
+├── record/                 operation log: generations, changes, and reviews for traceability
 ├── scripts/               helper scripts the project agent runs (Python, shell, HTML, and similar)
 └── tones/                 fixed character voice samples and the tones.md ledger
 ```
 
-`scripts/` holds every helper script the project agent runs (Python, shell, HTML, and similar); `official/` holds the project's local cache of official documentation; `evidence/` holds the user's own listing materials, such as operation screenshots, software copyright certificates, authorizations, and filing documents — the agent only checks the inventory and never generates or alters them. These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
+`scripts/` holds every helper script the project agent runs (Python, shell, HTML, and similar); `official/` holds the project's local cache of official documentation; `evidence/` holds the user's own listing materials, such as operation screenshots, software copyright certificates, authorizations, and filing documents — the agent only checks the inventory and never generates or alters them; `back/` holds backups taken before an existing file is overwritten, replaced, or deleted; `record/` logs each generation, change, file replacement or deletion, and review conclusion so problems can be traced quickly. These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
 
 ## What each workflow does
 
