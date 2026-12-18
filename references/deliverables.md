@@ -37,6 +37,6 @@ publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核
 
 ## 图片提示词文件
 
-图片主目录为 `$项目目录/reference/`，按 characters、scenes、weapons、props、animals 分类（服装与机械的参考图放 props/）；接力图放 relay/。每张目标图在对应子目录保存同基名 Markdown，例如 `EP001-S001-K.md` 对应 `EP001-S001-K.png`。图片 Markdown 中提示词始终只有一份当前版本，用户修改时原位更新。每次实际生成各有一张独立记录表，列为“记录项｜内容”，该表内记录完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；同一异步任务轮询时更新所属表，不另开表。不得概述或虚构；实际 API body 只含当前模型 schema 支持的原生字段。请求、响应及状态记录在 Markdown，不另存同基名 `.response.json` 或 `.execution.json`。若需登记图片落盘路径和媒体验收结果，另用项目记录表登记，不混作 Ark 响应字段。
+图片主目录为 `$项目目录/reference/`，按 characters、scenes、weapons、props、animals 分类（服装与机械的参考图放 props/）；relay/ 放接力帧。props/ 下的文件一律以 P 开头命名（如 `P001-正面.png`、`P002-多视图.png`），不区分机械、服饰等子类，统一按道具编号。每张目标图在对应子目录保存同基名 Markdown，例如 `EP001-S001-K.md` 对应 `EP001-S001-K.png`。图片 Markdown 中提示词始终只有一份当前版本，用户修改时原位更新。每次实际生成各有一张独立记录表，列为“记录项｜内容”，该表内记录完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；同一异步任务轮询时更新所属表，不另开表。不得概述或虚构；实际 API body 只含当前模型 schema 支持的原生字段。请求、响应及状态记录在 Markdown，不另存同基名 `.response.json` 或 `.execution.json`。若需登记图片落盘路径和媒体验收结果，另用项目记录表登记，不混作 Ark 响应字段。
 
 接力帧和用户单独生成的首帧、尾帧、关键帧统一使用 `EP001-S001-F.png`、`EP001-S001-L.png`、`EP001-S001-K.png`；拆镜时使用 `EP001-S001-001-F.png` 等镜号后缀格式。F=First、L=Last、K=关键帧。只登记实际生成或用户提供的图，检查真实文件编码；如来源为 JPEG 尾帧，解码后重编码成 PNG，不可只改扩展名。
