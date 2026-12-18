@@ -19,7 +19,7 @@ publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核
 完整制作按以下阶段门依次推进：
 
 1. **剧本定稿**：编剧完成剧本，锁定集/场编号、故事事实、对白、动作和时长；完成剧本自身的连续性与时长检查。
-2. **资产 Markdown**：导演只依据定稿剧本和当期平台提示词规则、政策要求编制 `assets/*.md`。每项列出用途和出场场次，并按文件所属模型写详细描述：character、weapons、machines、scene、props、costume、animals 写 `Seedream参考图描述`，actions、sound、effects 写 `Seedance视频描述`，同一 md 内两类描述不得并存。资产或分镜文件已存在时，沿用、替换或删除须先询问用户。完成剧本与资产的双向核对，并记录尚未确定的事项。
+2. **资产 Markdown**：导演只依据定稿剧本和当期平台提示词规则、政策要求编制 `assets/*.md`。每项列出用途和出场场次，并按文件所属模型写详细描述：character、weapons、machines、scene、props、costume、animals 写 `[SEEDREAM]提示词`，actions、sound、effects 写 `[SEEDANCE]提示词`，同一 md 内两类描述不得并存。资产或分镜文件已存在时，沿用、替换或删除须先询问用户。完成剧本与资产的双向核对，并记录尚未确定的事项。
 3. **参考图**：按 character、costume、scene、props、weapons、machines、animals 资产中的 Seedream 描述生成对应参考图；逐张检查是否符合资产身份、状态和政策要求，验收通过后登记为可用于后续视频的基准。未通过或尚未生成的图不得标成已验收。
 4. **角色音色**：依据资产中的角色声音设定，用 Ark 支持且当前身份已开通、并已核对 action/schema 的 TTS/语音模型生成固定样音 MP3；试听确认后在 `tones/tones.md` 绑定角色、speaker（若适用）、`voice_spec` 和 `tone_path`，并在备注记录来源、版本及确认状态。缺失或未确认的角色音色保持待办状态。
 5. **分镜 Markdown**：参考图和音色绑定完成后，导演依据定稿剧本与资产编写逐镜分镜。每镜绑定所用资产及状态、参考图和角色音色；Seedance 提示词按当期规则和政策要求，具体描述主体、空间、动作因果和时间顺序、摄影、对白归属、现场声音及首尾状态，并通过分镜预检。

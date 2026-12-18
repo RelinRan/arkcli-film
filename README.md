@@ -7,7 +7,7 @@ A skill for short-drama development and editing, directing, storyboards, asset c
 ## Features
 
 - Screenplay writing and revision. Episode duration is configurable; 65–120 seconds is the default, and the agent asks whether to use it or a custom duration when the task does not specify one.
-- Tagged screenplay body format (`[AET]`, `[CDE]`, `[TAC]`, `[TSC]`) for searching and editing by line type.
+- Tagged screenplay body format (`[ACTION]`, `[DIALOGUE]`, `[PARENTHETICAL]`, `[TRANSITION]`) for searching and editing by line type.
 - An asset library: text descriptions for characters, costumes, scenes, props, weapons, machines, animals, actions, effects, and sounds, kept in sync with the screenplay's episodes and scenes and written to be used directly in Seedream/Seedance prompts.
 - Director-led shot design and storyboard continuity.
 - Screenplay diagnosis and revision, pre-generation shot checks, media-defect triage, and post-production delivery review.
@@ -182,10 +182,10 @@ Develop a short-drama premise into a shootable episode structure, or revise an e
 Every line of the screenplay body starts with a fixed tag so that lines can be searched and edited by type. The whole script uses only four tags:
 
 - **Scene heading**: no tag. It states the episode, scene number, interior or exterior, location, and time, for example `EP001-S001 外景·学校门口·清晨` (exterior, school gate, early morning).
-- **`[AET]` action and environment**: describes what the audience can see and hear in the present tense. It does not state inner thoughts that cannot be shown.
-- **`[CDE]` character dialogue**: on its own line, with the character name followed by the line.
-- **`[TAC]` tone or action cue**: used only when necessary. It is written on its own line directly above the dialogue it applies to, as a short parenthetical, for example `[TAC]（低声）` (in a low voice).
-- **`[TSC]` transition cue**: such as "cut to" or "fade out". Written only when needed; not every scene requires one.
+- **`[ACTION]` action and environment**: describes what the audience can see and hear in the present tense. It does not state inner thoughts that cannot be shown.
+- **`[DIALOGUE]` character dialogue**: on its own line, with the character name followed by the line.
+- **`[PARENTHETICAL]` tone or action cue**: used only when necessary. It is written on its own line directly above the dialogue it applies to, as a short parenthetical, for example `[PARENTHETICAL]（低声）` (in a low voice).
+- **`[TRANSITION]` transition cue**: such as "cut to" or "fade out". Written only when needed; not every scene requires one.
 
 - **Development and episode breakdown**: For a new drama, define the genre, target audience, central conflict, and ending direction first, then structure the whole story and split it into episodes. Each episode states its goal, obstacle, key action, result or new information, and the hook it ends on.
 - **Adaptation and revision**: When adapting a novel or an old draft, use a plot-coverage table to map every story beat to its episode and scene. Before revising, diagnose the problems, rank them by impact, and locate each one to an episode, scene, or line.
