@@ -139,7 +139,7 @@ python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 project/
 ├── novel/                 原著与小说素材
 ├── screenplay/            分集剧本
-├── settings/              故事与世界观设定
+├── settings/              用户的平台凭证与配置（JSON）
 ├── storyboard/            逐镜分镜 Markdown
 ├── assets/                十类资产描述 md（角色、服装、场景、道具、武器、机械、动物、动作、特效、声音）
 ├── reference/             参考图与接力帧
@@ -165,7 +165,7 @@ project/
 └── tones/                 角色固定音色 mp3 与 tones.md 台账
 ```
 
-这些是新项目的英文默认目录。`scripts/` 存放项目代理运行逻辑的全部辅助代码（python、shell、html 等脚本）；`official/` 存放项目需要的官方文档本地缓存；`evidence/` 由用户存放上架所需的操作截图、软件著作权登记文件、授权或备案材料等，agent 只核对清单，不代为生成或修改；`back/` 只作备份，覆盖、替换或删除已有文件前先把原件复制进去；`record/` 记录每次生成、变更、文件替换删除和验收结论，便于溯源与快速定位问题。处理现有项目时遵循其说明和当前素材位置；未经授权不要迁移已有素材。使用旧版类别目录名（`scenes/`、`items/`、`machinery/` 等）的已有项目，按其项目说明处理。
+这些是新项目的英文默认目录。`scripts/` 存放项目代理运行逻辑的全部辅助代码（python、shell、html 等脚本）；`official/` 存放项目需要的官方文档本地缓存；`evidence/` 由用户存放上架所需的操作截图、软件著作权登记文件、授权或备案材料等，agent 只核对清单，不代为生成或修改；`settings/` 存放用户自己的平台凭证与配置（主要为 JSON，如 Ark API Key、profile），agent 只读取需要的配置项，不把密钥明文写进对话、记录、提示词或请求 JSON；`back/` 只作备份，覆盖、替换或删除已有文件前先把原件复制进去；`record/` 记录每次生成、变更、文件替换删除和验收结论，便于溯源与快速定位问题。处理现有项目时遵循其说明和当前素材位置；未经授权不要迁移已有素材。使用旧版类别目录名（`scenes/`、`items/`、`machinery/` 等）的已有项目，按其项目说明处理。
 
 ## 各工作流程说明
 

@@ -139,7 +139,7 @@ python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
 project/
 ├── novel/                 source novel and material
 ├── screenplay/            episode screenplays
-├── settings/              story and world settings
+├── settings/              the user's platform credentials and configuration (JSON)
 ├── storyboard/            shot-by-shot storyboard Markdown
 ├── assets/                ten asset description files (character, costume, scene, props, weapons, machines, animals, actions, effects, sound)
 ├── reference/             reference images and relay frames
@@ -165,7 +165,7 @@ project/
 └── tones/                 fixed character voice samples and the tones.md ledger
 ```
 
-`scripts/` holds every helper script the project agent runs (Python, shell, HTML, and similar); `official/` holds the project's local cache of official documentation; `evidence/` holds the user's own listing materials, such as operation screenshots, software copyright certificates, authorizations, and filing documents — the agent only checks the inventory and never generates or alters them; `back/` holds backups taken before an existing file is overwritten, replaced, or deleted; `record/` logs each generation, change, file replacement or deletion, and review conclusion so problems can be traced quickly. These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
+`scripts/` holds every helper script the project agent runs (Python, shell, HTML, and similar); `official/` holds the project's local cache of official documentation; `evidence/` holds the user's own listing materials, such as operation screenshots, software copyright certificates, authorizations, and filing documents — the agent only checks the inventory and never generates or alters them; `settings/` holds the user's own platform credentials and configuration, mostly JSON such as the Ark API key or a CLI profile; the agent reads only the settings it needs and never writes key material into the conversation, records, prompts, or request JSON; `back/` holds backups taken before an existing file is overwritten, replaced, or deleted; `record/` logs each generation, change, file replacement or deletion, and review conclusion so problems can be traced quickly. These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
 
 ## What each workflow does
 
