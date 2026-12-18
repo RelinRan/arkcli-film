@@ -120,8 +120,8 @@ arkcli auth status
 以下命令仅校验和预览请求，不会调用 Ark：
 
 ```bash
-python scripts/ark_film_generate.py path/to/request.json --kind image
-python scripts/ark_film_generate.py path/to/request.json --kind video
+python scripts/ark_film_generate.py path/to/P001.md --kind image
+python scripts/ark_film_generate.py path/to/storyboard/EP001-S001-001.md --kind video
 ```
 
 ### 提交生成请求
@@ -129,8 +129,8 @@ python scripts/ark_film_generate.py path/to/request.json --kind video
 先检查请求 JSON、模型、参考素材、输出位置和预期费用。只有明确授权本次生成后，才添加 `--confirm`：
 
 ```bash
-python scripts/ark_film_generate.py path/to/request.json --kind image --confirm
-python scripts/ark_film_generate.py path/to/request.json --kind video --confirm
+python scripts/ark_film_generate.py path/to/P001.md --kind image --confirm
+python scripts/ark_film_generate.py path/to/storyboard/EP001-S001-001.md --kind video --confirm
 ```
 
 ## 推荐项目目录
@@ -217,7 +217,7 @@ project/
 - **文件编码**：项目 Markdown（尤其 `assets/*.md`）统一使用 UTF-8 无 BOM；写入后严格按 UTF-8 回读并核对中文。发现字面问号或乱码时先找权威原稿/备份，不能靠重新编码恢复已被 `?` 替换的文字。详见 [references/assets.md](references/assets.md)。
 - 文件写入可先把完整 Markdown 保存为 UTF-8 源文件，再运行 `python scripts/write_utf8_markdown.py 源文件.md assets/character.md`；该工具会拦截无效编码、BOM、替换字符和疑似问号乱码。
 - **与剧本同步**：条目的出场场次与剧本场景标题的编号对应。剧本新增了人物、道具或场次，或者资产的外观、状态发生变化时，同一次改动内同步另一处；交付前做双向核对。
-- **参考图**：`reference/` 的子目录与同名资产 md 对应，参考图及其请求 JSON 放在对应子目录；`relay/` 只存放接力帧。
+- **参考图**：`reference/` 的子目录与同名资产 md 对应，参考图放在对应子目录，请求 JSON 以 ```json 代码块记录在资产 Markdown 中，不另存请求 .json；`relay/` 只存放接力帧。
 - **音乐**：Seedance 生成的视频不加入主题音乐和 BGM。配乐不写入提示词和请求 JSON，只可作为后期建议记录在 `sound.md` 的单独小节中。
 
 详见 [references/assets.md](references/assets.md)。

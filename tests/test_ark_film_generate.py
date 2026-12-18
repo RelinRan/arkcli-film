@@ -16,6 +16,25 @@ film = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(film)
 
 
+class MarkdownRequestTests(unittest.TestCase):
+    def test_extracts_fenced_json_block(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "P001.md"
+            path.write_text(
+                "# P001\n\n## 请求 JSON\n\n```json\n{\"model\": \"m\", \"watermark\": false}\n```\n",
+                encoding="utf-8",
+            )
+            body = film.request_from_markdown(path)
+            self.assertEqual(body, {"model": "m", "watermark": False})
+
+    def test_missing_block_raises(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "P001.md"
+            path.write_text("# P001\n", encoding="utf-8")
+            with self.assertRaises(ValueError):
+                film.request_from_markdown(path)
+
+
 class WatermarkWarningTests(unittest.TestCase):
     def test_missing_watermark_warns(self):
         self.assertIn("watermark", film.watermark_warning({"model": "m", "prompt": "p"}))

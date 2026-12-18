@@ -30,6 +30,25 @@ def json_hash(value):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+JSON_BLOCK_RE = re.compile(r"```json[ \t]*\r?\n(.*?)\r?\n```", re.S)
+
+
+def request_from_markdown(path):
+    """Extract the first fenced JSON request body from a Markdown record."""
+    text = Path(path).read_text(encoding="utf-8-sig")
+    match = JSON_BLOCK_RE.search(text)
+    if not match:
+        raise ValueError(f"no fenced ```json request block found in {path}")
+    return json.loads(match.group(1))
+
+
+def load_request_body(request_path, embedded_body):
+    """Return the request body, preferring a body embedded in a Markdown record."""
+    if embedded_body is not None:
+        return embedded_body
+    return json.loads(Path(request_path).read_text(encoding="utf-8-sig"))
+
+
 WATERMARK_WARNING = (
     'watermark is not explicitly false; this project disables watermarks: set '
     '"watermark": false in the request JSON (the Ark image API defaults to true)'
@@ -557,7 +576,15 @@ def main():
     if not args.record_md and not args.request_json:
         parser.error("request_json or --record-md is required")
     request_path = args.request_json.resolve() if args.request_json else None
-    markdown = args.record_md.resolve() if args.record_md else request_path.with_suffix(".md")
+    embedded_body = None
+    if request_path is not None and request_path.suffix.lower() == ".md":
+        try:
+            embedded_body = request_from_markdown(request_path)
+        except (OSError, ValueError) as exc:
+            parser.error(f"cannot read the request JSON block: {exc}")
+        markdown = request_path
+    else:
+        markdown = args.record_md.resolve() if args.record_md else request_path.with_suffix(".md")
     if not markdown.is_file():
         parser.error(f"matching Markdown record is required: {markdown}")
     if not args.confirm:
@@ -566,7 +593,7 @@ def main():
         if not request_path:
             parser.error("request_json is required for offline preview")
         try:
-            body = json.loads(request_path.read_text(encoding="utf-8-sig"))
+            body = load_request_body(request_path, embedded_body)
         except Exception as exc:
             parser.error(f"cannot read valid UTF-8 JSON: {exc}")
         if not isinstance(body, dict) or not body or not isinstance(body.get("model"), str):
@@ -581,7 +608,7 @@ def main():
     if not args.resume_task and not args.resume_record and (not request_path or not args.kind):
         parser.error("request_json and --kind are required for a new generation")
     try:
-        body = json.loads(request_path.read_text(encoding="utf-8-sig")) if request_path else None
+        body = load_request_body(request_path, embedded_body) if request_path else None
     except Exception as exc:
         parser.error(f"cannot read valid UTF-8 JSON: {exc}")
     if body is not None and (not isinstance(body, dict) or not body or not isinstance(body.get("model"), str) or not body["model"].strip()):
