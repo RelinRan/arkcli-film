@@ -155,11 +155,12 @@ project/
 │   └── dou-yin-cover.png
 ├── evidence/
 ├── editing/
+├── official/
 ├── scripts/
 └── tones/
 ```
 
-These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
+`scripts/` holds every helper script the project agent runs (Python, shell, HTML, and similar); `official/` holds the project's local cache of official documentation; `evidence/` holds the user's own listing materials, such as operation screenshots, software copyright certificates, authorizations, and filing documents — the agent only checks the inventory and never generates or alters them. These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
 
 ## What each workflow does
 
@@ -232,12 +233,14 @@ Timing is reviewed again after any shot change. See [references/storyboard.md](r
 Prepare image and video prompts from the actual story, approved character and asset references, and the cached Seedream/Seedance guidance.
 
 - **Character image prompts**: The project's visual baseline and character settings are read first, then the prompt is written for its purpose: model sheet, expression sheet, action sheet, costume detail, or video still. Appearance descriptions preserve the character's stable features and the applicable costume/state, and a prompt that uses reference images states what is referenced and what must stay unchanged.
+- **Aspect ratio and resolution**: Landscape 16:9 is the default for both images and video (9:16 for vertical projects). Images default to at most 2.61 megapixels and video to 720p. These are defaults only: the user may choose any other ratio or resolution the current image/video models support, verified against the current model documentation and CLI schema before the request.
 - **Image prompts**: describe composition, character or object identity, materials, lighting, and view requirements, with an aspect ratio that matches the target video.
 - **Video prompts**: describe visible events in time order: performance, camera movement, the role of each reference asset, the speaker of each line, and location-based sound. A shot with dialogue must have dialogue audio; a shot without dialogue keeps ambient or action sound. Appearance and sound descriptions come from the asset library, and theme music and BGM are not added.
 - **Pronunciation and voice**: Keep one approved, fixed-speaker voice sample per character in `$project/tones/character-name.mp3` and reuse it for every shot. Maintain `tones/tones.md` with `character | speaker_id | voice_spec | tone_path | note (source/version/confirmation)`; use `note` for sample source, version, and audition confirmation, not prompt binding or API fields. Prompts must match `voice_spec` and explicitly bind every spoken line to its character and audio index in `content` order, saying to use only the audio tone and not its content or dialogue. Add state-specific samples only when needed and approved, then reuse them by state rather than regenerating per shot. Submit samples as `audio_url` content with role `reference_audio` only when the selected model schema supports it.
 - **Input eligibility and result retention**: Check reference media eligibility, source requirements, task ID lifetime, and output URL lifetime against the actual model and current Ark docs; do not assume a general rule from an offline snapshot. Query tasks and download generated files promptly instead of treating temporary URLs as an archive.
 - **Frame handoff and audio**: First-frame/first-and-last-frame video tasks are mutually exclusive with omni-reference tasks containing reference audio. If both continuity and voice reference are required, pass the approved tail frame as an ordinary reference image and state “the first frame is image N,” accepting weaker first-frame consistency. For strict first-frame matching, use `first_frame` and produce dialogue in post. Verify audio count, duration, format, and size against the actual model ID, current Ark documentation, and schema before each generation; offline snapshots alone do not establish current limits.
 - **Subtitles**: Seedance video must contain no generated or burned-in subtitles, dialogue text, titles, or other overlay text. Create subtitles separately in post from the locked screenplay.
+- **Watermark**: image and video requests explicitly set `"watermark": false`; the image API defaults to watermarking, so the field is never omitted. Watermark stays on only when the user explicitly asks for it.
 - **Request JSON**: One editable native request JSON is stored beside each intended image and each shot, under the same base name as the media file. It contains only fields accepted by the selected model's current API schema; local paths, voice IDs, review status, and other project notes stay out of the request body.
 - **Policy check**: Finished prompts are checked against the policy references, and any non-compliant item is corrected before delivery.
 
@@ -283,6 +286,7 @@ After shot media passes review, assemble a rough cut and fine cut from a locked 
 
 When preparing listing information and cover images for a platform's creator center:
 
+- `publish/` holds release-related outputs: today the Douyin and Hongguo covers that meet creator-center listing requirements, plus `publish/info.md`. Listing evidence such as operation screenshots or copyright certificates belongs in `evidence/`.
 - `publish/info.md` holds the work information. The title is limited to 20 characters and the description to 200; both counts are checked on output.
 - Covers are stored alongside it: `publish/hong-guo-cover.png` for Hongguo (红果), which requires a 7:10 aspect ratio and at least 350×500 pixels; `publish/dou-yin-cover.png` for Douyin, which requires 2:3 and at least 480×720. Both allow files up to 5 MB in JPG/JPEG or PNG, and Hongguo also accepts BMP.
 - Actual resolution, aspect ratio, format, and file size are each checked; a near-match is not reported as meeting the specification. Cover copy and imagery also go through the policy and copyright screening.
@@ -312,6 +316,8 @@ This repository uses the MIT License. It covers original repository material. Ca
 Tags apply to story paragraphs, not headings or review tables. Remove them before model/TTS input while retaining the original lines and cues. A scene can have multiple uniquely numbered shots. Asset entries map stable identities and applicable states to all episode/scene appearances; update both directions with affected timing. Reuse visible current-state features rather than whole documents or conflicting states. Music suggestions remain separate and are never submitted to generate theme music or BGM. See [assets.md](references/assets.md) and [screenplay.md](references/screenplay.md).
 
 ## References
+
+Official documents are read from local Markdown caches first, so the same pages are not fetched again: when a document is missing, fetch it through the Ark CLI docs command or a known official URL, save it as `.md`, and then cite it; when a cache exists, check its recorded retrieval date and refresh anything older than one month. Skill-level caches live in `references/official/`; caches a project agent needs live in `$project/official/`. Each records source URLs, retrieval dates, and file status in its own `sources.json`.
 
 | Resource | Description |
 |---|---|

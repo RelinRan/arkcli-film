@@ -1,9 +1,13 @@
 # 项目与创作者中心交付
 
 路径和 EP 编号仅为通用示例；项目 AGENTS.md 或用户给出的现行规范优先，不得把通用示例路径套用于已有项目。
-新项目目录建议为 novel/、screenplay/、settings/、storyboard/、assets/、reference/{character,scene,weapons,machines,relay}/、video/、publish/、evidence/、editing/、scripts/、tones/。已有项目若使用 `参考图/`、`creator-center/`、`reference-images/` 等旧目录名，同样遵循项目规范。
+新项目目录建议为 novel/、screenplay/、settings/、storyboard/、assets/、reference/{character,scene,weapons,machines,relay}/、video/、publish/、evidence/、editing/、official/、scripts/、tones/。已有项目若使用 `参考图/`、`creator-center/`、`reference-images/` 等旧目录名，同样遵循项目规范。scripts/ 存放项目代理运行逻辑的全部辅助代码（python、shell、html 等脚本），不放进 assets/、storyboard/ 或 reference/ 等内容目录。项目内缓存的官方文档统一放在 official/，并在 official/sources.json 登记来源 URL、检索日期与文件状态。
 
-assets/ 存放资产的文字描述 md：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md，内容与规则见 [assets.md](assets.md)。reference/ 的子目录与四类 Seedream 资产 md（character、scene、weapons、machines）对应；relay/ 只放接力帧；costume、props、animals 属 Seedance 类资产，不从其 md 生成参考图，actions、effects、sound 也没有参考图子目录。使用早期类别目录名（scenes/、items/、machinery/ 等）的已有项目，按项目 AGENTS.md 处理，未经确认不改名或迁移。
+assets/ 存放资产的文字描述 md：character.md、costume.md、scene.md、props.md、weapons.md、machines.md、animals.md、actions.md、effects.md、sound.md，内容与规则见 [assets.md](assets.md)。reference/ 的子目录与四类 Seedream 资产 md（character、scene、weapons、machines）对应；relay/ 只放接力帧；costume、props、animals 属 Seedance 类资产，不从其 md 生成参考图，actions、effects、sound 也没有参考图子目录。使用早期类别目录名（scenes/、items/、machinery/ 等）的已有项目，按项目 AGENTS.md 处理，未经确认不改名或迁移。画幅与分辨率默认横屏 16:9（竖屏 9:16），图片总像素不超过 261 万像素，视频 720p；项目或用户可指定平台支持的其他规格，并让参考图、分镜、封面与成片导出保持同一画幅。
+
+evidence/ 由用户自行存放上架所需的证明材料，例如操作截图、软件著作权登记证书或申请材料、授权书、备案与资质文件等。这些文件由用户提供和维护，agent 不代为生成、修改或伪造，也不判断其真伪；交付时只核对清单是否齐全、文件能否打开，并提示缺失项，供后续上架使用。
+
+publish/ 用于发布相关产物，目前主要是为创作者中心上架准备的作品信息和平台封面：`publish/info.md` 与封面图。封面由 agent 按平台规格生成并验收；其他上架材料（操作截图、著作权登记文件等）放 evidence/，不放进 publish/。
 
 publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核字符数。
 
@@ -33,6 +37,6 @@ publish/info.md：作品信息，名称≤20字，简介≤200字；输出时核
 
 ## 图片提示词文件
 
-图片主目录为 `$项目目录/reference/`，按 character、costume、scene、props、weapons、machines、animals 分类；接力图放 relay/。每张目标图在对应子目录保存同基名 Markdown，例如 `EP001-S001-K.md` 对应 `EP001-S001-K.png`。图片 Markdown 中提示词始终只有一份当前版本，用户修改时原位更新。每次实际生成各有一张独立记录表，列为“记录项｜内容”，该表内记录完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；同一异步任务轮询时更新所属表，不另开表。不得概述或虚构；实际 API body 只含当前模型 schema 支持的原生字段。请求、响应及状态记录在 Markdown，不另存同基名 `.response.json` 或 `.execution.json`。若需登记图片落盘路径和媒体验收结果，另用项目记录表登记，不混作 Ark 响应字段。
+图片主目录为 `$项目目录/reference/`，按 character、scene、weapons、machines 分类；接力图放 relay/。服装、道具、动物如需单独参考图，按项目约定另建子目录，用资产 md 之外的图片提示词生成。每张目标图在对应子目录保存同基名 Markdown，例如 `EP001-S001-K.md` 对应 `EP001-S001-K.png`。图片 Markdown 中提示词始终只有一份当前版本，用户修改时原位更新。每次实际生成各有一张独立记录表，列为“记录项｜内容”，该表内记录完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；同一异步任务轮询时更新所属表，不另开表。不得概述或虚构；实际 API body 只含当前模型 schema 支持的原生字段。请求、响应及状态记录在 Markdown，不另存同基名 `.response.json` 或 `.execution.json`。若需登记图片落盘路径和媒体验收结果，另用项目记录表登记，不混作 Ark 响应字段。
 
 接力帧和用户单独生成的首帧、尾帧、关键帧统一使用 `EP001-S001-F.png`、`EP001-S001-L.png`、`EP001-S001-K.png`；拆镜时使用 `EP001-S001-001-F.png` 等镜号后缀格式。F=First、L=Last、K=关键帧。只登记实际生成或用户提供的图，检查真实文件编码；如来源为 JPEG 尾帧，解码后重编码成 PNG，不可只改扩展名。

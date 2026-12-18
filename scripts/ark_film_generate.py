@@ -30,6 +30,19 @@ def json_hash(value):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
+WATERMARK_WARNING = (
+    'watermark is not explicitly false; this project disables watermarks: set '
+    '"watermark": false in the request JSON (the Ark image API defaults to true)'
+)
+
+
+def watermark_warning(body):
+    """Return a warning when a request does not explicitly disable watermarking."""
+    if isinstance(body, dict) and body.get("watermark") is not False:
+        return WATERMARK_WARNING
+    return None
+
+
 def now():
     return datetime.now(timezone.utc).isoformat()
 
@@ -559,6 +572,9 @@ def main():
         if not isinstance(body, dict) or not body or not isinstance(body.get("model"), str):
             parser.error("request must be a non-empty JSON object with exact model ID")
         print(f"kind={args.kind} action={CREATE.get(args.kind)} model={body['model']} request_sha256={json_hash(body)}")
+        warning = watermark_warning(body)
+        if warning:
+            print("WARNING: " + warning)
         print("OFFLINE PREVIEW ONLY; no Ark CLI/API call or output download made.")
         return 0
 
@@ -572,6 +588,9 @@ def main():
         parser.error("request must be a non-empty object with exact callable model ID")
     if args.kind == "video" and body and body.get("return_last_frame") is True and importlib.util.find_spec("PIL") is None:
         parser.error("Pillow is required to convert a returned tail frame to PNG")
+    warning = watermark_warning(body)
+    if warning:
+        print("WARNING: " + warning, file=sys.stderr)
 
     env = os.environ.copy()
     env.update(ARKCLI_NO_UPDATE_NOTIFIER="1", ARKCLI_CALLER_TYPE="ai_agent", ARKCLI_CALLER_NAME="codex", ARKCLI_SKILL_NAME="arkcli-film")

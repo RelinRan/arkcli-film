@@ -16,6 +16,20 @@ film = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(film)
 
 
+class WatermarkWarningTests(unittest.TestCase):
+    def test_missing_watermark_warns(self):
+        self.assertIn("watermark", film.watermark_warning({"model": "m", "prompt": "p"}))
+
+    def test_true_watermark_warns(self):
+        self.assertIsNotNone(film.watermark_warning({"model": "m", "watermark": True}))
+
+    def test_explicit_false_is_silent(self):
+        self.assertIsNone(film.watermark_warning({"model": "m", "watermark": False}))
+
+    def test_non_dict_body_is_silent(self):
+        self.assertIsNone(film.watermark_warning(None))
+
+
 class MarkdownLedgerTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
