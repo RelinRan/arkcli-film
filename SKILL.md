@@ -9,7 +9,7 @@ description: 开发、编辑和返修微短剧剧本，设计导演方案与分�
 
 首次使用 Ark CLI 时分别查询公共模型目录和当前身份可调用资源，报告 CLI 版本、查询日期、分页/失败范围；公开支持不代表账号开通。图片、视频和 TTS 均只使用 Ark 支持且当前身份已开通的模型。默认意图为 Doubao-Seedream-5.5 和 Doubao-Seedance-2.5-flash，必须映射到当期真实可调用 ID，不可用则报告候选，不擅自换模型或改 profile。见 references/ark-cli.md。
 
-剧本按常规可拍摄格式撰写/返修，默认每集65–75秒；若分集任务尚未指定时长，先询问采用默认范围还是自定义时长；用户已指定则直接执行。保留全部情节，放不下就增加集数。详见 references/screenplay.md。
+剧本按常规可拍摄格式撰写/返修，默认每集65–75秒，但这是建议值、不强制执行：修改剧本逻辑后内容增加时，时长随内容相应增加，不靠压缩节奏或删减情节凑时长；若分集任务尚未指定时长，先询问采用默认建议还是自定义时长；用户已指定则直接执行。保留全部情节，放不下就增加集数。用户修改剧本后，分镜内容与时长须同步调整，按新剧情重排镜头与时间分配，不得直接压缩时长。详见 references/screenplay.md、storyboard.md。
 
 剧本正文的剧情段落以固定标记开头，便于检索和修改：场景标题写明场次编号、内外景、地点、时间（`## EP001-S001 外景·学校门口·清晨`，不加标记）；`[AET]` 动作与环境；`[CDE]` 人物对白，单独成行，人物名后接台词；`[TAC]` 语气或动作提示，确有必要时单独成行、放在所提示对白的上一行，如 `[TAC]（低声）`；`[TSC]` 转场提示，需要时再写。只用这四种标记。
 
@@ -31,7 +31,7 @@ description: 开发、编辑和返修微短剧剧本，设计导演方案与分�
 
 ## 工作模式与规则优先级
 
-检查 drama/短剧项目时，检查项目内相关剧本、设定、资产、分镜、提示词/请求文档及生成记录的编剧、导演、平台提示词规格和政策风险；发现可确定的问题，在授权项目范围内直接增删改并复核，不只列建议；但目标文件已存在时，沿用原文件、替换或删除须先询问用户，确认后再执行；替换或删除前先把原文件复制到 $项目文件夹/back/ 留存。按请求进入编剧/返修、导演分镜、图片提示词/JSON、视频提示词/JSON、成片剪辑/交付模式，分别读取 references/screenplay.md、storyboard.md、seedream-character-image-guide.md、generation.md、post-production.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
+检查 drama/短剧项目时，检查项目内相关剧本、设定、资产、分镜、提示词/请求文档及生成记录的编剧、导演、平台提示词规格和政策风险；发现可确定的问题，在授权项目范围内直接增删改并复核，不只列建议；但目标文件已存在时，沿用原文件、替换或删除须先询问用户，确认后再执行；替换或删除前先把原文件复制到 $项目文件夹/back/ 留存。按请求进入编剧/返修、剧本评审、导演分镜、图片提示词/JSON、视频提示词/JSON、成片剪辑/交付模式，分别读取 references/screenplay.md、review.md、storyboard.md、seedream-character-image-guide.md、generation.md、post-production.md；生成后读取 references/media-review.md 核验实际媒体；建立或同步资产时读取 references/assets.md，写分镜和提示词前先读取本场次涉及的资产条目；涉及发布合规时读取 policy.md，交付路径和封面时读取 deliverables.md。先读取项目 AGENTS.md、现行角色基准和资产状态。项目规则与用户当前要求优先于本技能默认值。
 
 离线时可先用 references/official/ 文档作为工作底稿；它们不是当前契约。首次使用、CLI/schema 与快照不一致、模型或规则可能变化，以及音频/视频限制需要确认时，必须按 references/generation.md 核验当期官方资料和本机 CLI schema；无法取得实时资料就明确标注未核验，不把快照数值当作现行限制。Seedream 按 image-generation-api.md 的模型参数、输入限制和提示词长度要求；Seedance 按 create-video-generation-task-api.md、seedance-2-5.md 和 seedance-2-5-prompt-guide.md 的任务类型、素材 role、时长、比例、音频和提示词规则。优化建议不是 API 规范，须核对它仍匹配真实参考素材、剧情、人物连续性、项目音频约束及当前模型 schema。不得把提示词建议、工作流备注或本地路径写成 API 字段。
 

@@ -171,6 +171,10 @@ project/
 
 The complete rules for each workflow are in the matching document under `references/`. The project's own `AGENTS.md` and the user's current instructions take precedence over the defaults described here.
 
+### Screenplay review
+
+Review a script item by item with [references/review.md](references/review.md): general drama criteria cover theme, structure, characterization, conflict, dialogue and scenes, feasibility, and compliance, plus a per-topic pass over plot, theme, emotion, comedy, fights, action, characters, weapons, scenes, costumes, machinery, props, effects, and dialogue. Science-fiction scripts add criteria for the sci-fi premise, dramatic tension, thematic expression, audiovisual potential, and production feasibility. Findings cite the episode, scene, or line, propose the smallest fix, and note whether duration or storyboards are affected.
+
 ### Screenwriting
 
 Develop a short-drama premise into a shootable episode structure, or revise an existing screenplay while preserving its story events. The screenplay uses a standard screenplay format: title and version, episode title, scene headings (interior/exterior, location, time), visible action, character names, line-by-line dialogue, and only the performance and transition cues that are needed.
@@ -185,7 +189,7 @@ Every line of the screenplay body starts with a fixed tag so that lines can be s
 
 - **Development and episode breakdown**: For a new drama, define the genre, target audience, central conflict, and ending direction first, then structure the whole story and split it into episodes. Each episode states its goal, obstacle, key action, result or new information, and the hook it ends on.
 - **Adaptation and revision**: When adapting a novel or an old draft, use a plot-coverage table to map every story beat to its episode and scene. Before revising, diagnose the problems, rank them by impact, and locate each one to an episode, scene, or line.
-- **Duration**: Episode duration is set by the user or project; 65–75 seconds is the default, and the agent asks whether to use that default or a custom duration when the task leaves it open. Dialogue is estimated at natural speaking speed, with time allowed for action, reactions, and transitions, and the result is a per-scene timing plan. These are text estimates, not measured runtimes.
+- **Duration**: Episode duration is set by the user or project; 65–75 seconds is the suggested default (not a hard limit, and it grows with the content), and the agent asks whether to use that default or a custom duration when the task leaves it open. Dialogue is estimated at natural speaking speed, with time allowed for action, reactions, and transitions, and the result is a per-scene timing plan. These are text estimates, not measured runtimes.
 - **Fitting the content**: When the material does not fit, remove repeated information and reorder the pacing first; add episodes if it still does not fit. Story beats are not cut, dialogue is not sped up, and deaths, betrayals, or twists are not added for extra drama.
 - **Continuity**: Track character goals, what each character knows, injuries, prop ownership, the timeline, and unresolved setups, and check each episode against the previous one before writing it.
 - **Handoff**: The delivery notes which passages changed and why, what was preserved, and which facts the user still needs to decide.
