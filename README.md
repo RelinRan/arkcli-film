@@ -2,19 +2,20 @@
 
 # ArkCLI Film
 
-A skill for short-drama development and editing, directing, storyboards, asset continuity, Ark Seedream/Seedance media production, video delivery, and policy-aware review.
+A skill for short-drama development and editing, directing, storyboards, asset continuity, character voices (TTS), Ark Seedream/Seedance media production, video delivery, and policy-aware review.
 
 ## Features
 
 - Screenplay writing and revision. Episode duration is configurable; 65–120 seconds is the default, and the agent asks whether to use it or a custom duration when the task does not specify one.
 - Tagged screenplay body format (`[ACTION]`, `[DIALOGUE]`, `[PARENTHETICAL]`, `[TRANSITION]`) for searching and editing by line type.
 - An asset library: text descriptions for characters, scenes, props (including costumes and machines), weapons, animals, actions, effects, and sounds, kept in sync with the screenplay's episodes and scenes and written to be used directly in Seedream/Seedance prompts.
+- Once the screenplay and the asset Markdown are locked, reference images, character voice samples, and storyboards are produced in parallel and checked together at a "convergence gate" before any video is submitted.
 - Director-led shot design and storyboard continuity.
 - Screenplay diagnosis and revision, pre-generation shot checks, media-defect triage, and video delivery review.
-- Seedream image and Seedance video request JSON, with reusable Ark CLI execution helpers.
+- Request Markdown templates for Seedream images, Seedance video, and Ark TTS voice samples, with reusable Ark CLI helpers (offline preview, client preview, authorized submission, task recovery).
 - Policy-aware content review and cached official references for offline use.
 
-Ark CLI is not required for writing, storyboarding, prompt preparation, or offline review. Install it only when you intend to submit real image or video generation requests.
+Ark CLI is not required for writing, storyboarding, prompt preparation, or offline review. Install it only when you intend to submit real image, video, or speech generation requests.
 
 ## Install the skill
 
@@ -84,12 +85,14 @@ git clone https://github.com/RelinRan/arkcli-film.git "$env:USERPROFILE\.claude\
 Start a new Codex or Claude Code session after installation so it can discover the skill. Keep the folder name `arkcli-film`.
 ## Ark CLI
 
-Ark CLI is needed only for real Ark image or video generation. Writing, directing, prompt preparation, and offline review do not require it.
+Ark CLI is needed only for real Ark image, video, or speech generation. Writing, directing, prompt preparation, and offline review do not require it.
 
 ### Prerequisites
 
 - Node.js 16 or later for Ark CLI; some newer Agent Plan integrations require Node.js 18 or later.
 - npm.
+- The helper scripts need Python 3.9 or later. Pillow (`pip install pillow`) is needed only when a video request sets `return_last_frame=true`, to convert the returned tail frame to PNG.
+- On Windows the scripts call the real `arkcli-windows-*.exe` behind `arkcli.cmd`. If it cannot be found automatically, point the `ARKCLI_FILM_CLI` environment variable at that executable.
 
 ### Install Ark CLI
 
@@ -113,25 +116,50 @@ On a remote machine without a browser, run `arkcli auth login --no-browser` and 
 
 ### Check model availability
 
-Before generation, check the models supported by the current CLI and the models enabled for the account. The defaults are Doubao Seedream 5.5 for images and Doubao Seedance 2.5 Flash for video; use the current callable model IDs.
+Before generation, check the models supported by the current CLI and the models enabled for the account. The defaults are Doubao Seedream 5.5 for images, Doubao Seedance 2.5 Flash for video, and `doubao-seed-tts-2.0` for speech synthesis (Agent Plan personal or team); use the current callable model IDs.
+
+### Project preflight
+
+Copy `ark_film_preflight.py`, `ark_film_generate.py`, and `ark_film_voice.py` into the project's `scripts/` directory. Run the read-only checker for the whole project or just the shot being submitted. New video submissions automatically check the current shot before contacting Ark or writing a generation record. Asset creation and storyboard writing remain parallel, and existing-task recovery stays available.
+
+```bash
+python scripts/ark_film_preflight.py .
+python scripts/ark_film_preflight.py . --shot storyboard/EP001-S001-001.md --json
+```
+
+A passing result still requires manual media review, current model/schema checks, and authorization for the specific generation. See [references/preflight.md](references/preflight.md) for custom paths, supported Markdown conventions, and limitations.
 
 ### Preview requests offline
 
-These commands validate and preview the request without calling Ark:
+Each request JSON is kept as a `json` block inside its own Markdown (the image-prompt Markdown and the `## 请求 JSON` section of each storyboard shot). These commands validate the request locally and report the route; they do not call the Ark CLI:
 
 ```bash
-python scripts/ark_film_generate.py path/to/P001.md --kind image
-python scripts/ark_film_generate.py path/to/storyboard/EP001-S001-001.md --kind video
+python scripts/ark_film_generate.py reference/characters/C01.md --kind image
+python scripts/ark_film_generate.py storyboard/EP001-S001-001.md --kind video
 ```
+
+Add `--dry-run` for an arkcli client preview: the CLI validates the arguments with zero network access and nothing is recorded. The preview prints `route=api` (the body is passed as-is through a raw Action) or `route=gen` (local media referenced by the request is uploaded through `arkcli +gen`) and lists the files that would be uploaded.
 
 ### Submit a generation request
 
-Review the request JSON, model, references, output location, and expected cost first. Add `--confirm` only when you authorize that specific generation:
+Review the request JSON, model, references, output location, and expected cost first. Add `--confirm` only when you authorize that specific generation; it also authorizes uploading the local media the request references to the account's TOS:
 
 ```bash
-python scripts/ark_film_generate.py path/to/P001.md --kind image --confirm
-python scripts/ark_film_generate.py path/to/storyboard/EP001-S001-001.md --kind video --confirm
+python scripts/ark_film_generate.py reference/characters/C01.md --kind image --confirm
+python scripts/ark_film_generate.py storyboard/EP001-S001-001.md --kind video --confirm
 ```
+
+See [references/generation.md](references/generation.md#状态与恢复) for outcomes and recovery: a `not_submitted` record can be fixed and resubmitted; an `unknown_or_running` record must be resolved first with `arkcli gen list`, then `--attach-task` or `--abandon-record`, and is never resubmitted blindly.
+
+### Generate a character voice sample (TTS)
+
+```bash
+# offline preview (no CLI call)
+python scripts/ark_film_voice.py --character 林云舟 --speaker <official-voice-id> --voice-spec "30岁男性，中低音，略带沙哑，语速偏慢" --text "这件事我得先想清楚，明天再给你答复。"
+# add --dry-run for the arkcli client preview; add --confirm only with the user's authorization for this synthesis
+```
+
+`--confirm` saves the sample as `tones/<character>.mp3` and inserts or replaces the character's row in `tones/tones.md` (previous files are backed up under `back/tones/`). After the user approves the sample by listening, change its note from "待试听" to "已确认". Rules are in [references/tts.md](references/tts.md) (Chinese).
 
 ## Suggested project layout
 
@@ -164,7 +192,7 @@ project/
 └── tones/                 fixed character voice samples and the tones.md ledger
 ```
 
-`scripts/` holds every helper script the project agent runs (Python, shell, HTML, and similar); `official/` holds the project's local cache of official documentation; `evidence/` holds the user's own listing materials, such as operation screenshots, software copyright certificates, authorizations, and filing documents — the agent only checks the inventory and never generates or alters them; `settings/` holds the user's own platform credentials and configuration, mostly JSON such as the Ark API key or a CLI profile; the agent reads only the settings it needs and never writes key material into the conversation, records, prompts, or request JSON; `back/` holds backups taken before an existing file is overwritten, replaced, or deleted; `record/` logs each generation, change, file replacement or deletion, and review conclusion so problems can be traced quickly; `music/` holds the user's own music files for post-production editing and never enters generation prompts or request JSON. These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use the earlier category names (`scenes/`, `items/`, `machinery/`, and so on) follow their own instructions.
+`scripts/` holds every helper script the project agent runs (Python, shell, HTML, and similar); `official/` holds the project's local cache of official documentation; `evidence/` holds the user's own listing materials, such as operation screenshots, software copyright certificates, authorizations, and filing documents — the agent only checks the inventory and never generates or alters them; `editing/` is reserved for the user's own editing project files and the agent does not write there; `settings/` holds the user's own platform credentials and configuration, mostly JSON such as the Ark API key or a CLI profile; the agent reads only the settings it needs and never writes key material into the conversation, records, prompts, or request JSON. Both generation scripts use the identity configured in arkcli and any explicit `--profile`. They do not automatically load JSON from `settings/` or import credentials from that directory.  `back/` holds backups taken before an existing file is overwritten, replaced, or deleted; `record/` logs each generation, change, file replacement or deletion, and review conclusion so problems can be traced quickly; `music/` holds the user's own music files for post-production editing and never enters generation prompts or request JSON; `tones/` holds the fixed character voice samples and the `tones.md` ledger. These are English defaults for new projects. For an existing project, follow its instructions and current asset locations; do not migrate existing assets without authorization. Projects that use earlier category folder names (for example `参考图/`, `reference-images/`, `creator-center/`, or singular/legacy names such as `scene/`, `item/`, `machinery/`) follow their own instructions.
 
 ## What each workflow does
 
@@ -197,6 +225,8 @@ See [references/screenplay.md](references/screenplay.md) (Chinese).
 
 ### Asset library
 
+The production flow is: (1) the screenplay is written and locked; (2) the director writes the detailed asset Markdown from the screenplay and current platform prompt rules; (3) three tracks run in parallel, each depending only on steps 1 and 2 — reference images are generated from the Seedream asset descriptions, one fixed voice sample per speaking character is synthesized with Ark TTS by default and bound in `tones/tones.md`, and the shot-by-shot storyboard is written from the screenplay and assets while referencing images and samples by their agreed paths; (4) at the convergence gate, video generation is submitted only after reference images, voice bindings, and storyboard are all complete and have passed preflight. Any upstream change is propagated to every affected downstream artifact.
+
 After the screenplay is complete and its story facts are locked, the director documents recurring visual and audio elements in the project's `assets/` folder. Each entry carries the detailed description required by its own file's model: Seedream reference-image descriptions for character, weapons, scene, props (including costumes and machines), and animals; Seedance video descriptions for actions, sound, and effects. A single asset file never mixes Seedream and Seedance descriptions. Descriptions are checked against current platform prompt rules and policy requirements.
 
 | File | Contents |
@@ -215,7 +245,8 @@ After the screenplay is complete and its story facts are locked, the director do
 - **File encoding**: project Markdown, especially `assets/*.md`, uses UTF-8 without a BOM. Read each write back as strict UTF-8 and check the Chinese text. If literal question marks or garbled text appear, recover from an authoritative source or backup; re-encoding cannot restore text already replaced with `?`. See [references/assets.md](references/assets.md).
 - For file-based authoring, stage the complete document in a UTF-8 source file and write it with `python scripts/write_utf8_markdown.py source.md assets/character.md`. The helper rejects invalid UTF-8, a BOM, replacement characters, and suspicious runs of question marks unless explicitly overridden.
 - **Sync with the screenplay**: an entry's scene list matches the scene numbers in the screenplay's scene headings. When the screenplay adds a character, prop, or scene, or when an asset's appearance or state changes, the other side is updated in the same edit, and a two-way check is run before delivery.
-- **Reference images**: the subfolders of `reference/` match the asset files of the same name, and each reference image is stored in the matching subfolder with its request JSON recorded as a `json` block inside the asset Markdown; no separate request .json file is kept. `relay/` holds only relay frames.
+- **Reference images**: the subfolders of `reference/` match the asset files of the same name, and each reference image is stored in the matching subfolder with a same-named image-prompt Markdown (`reference/characters/C01.md` next to `C01.png`) that holds the request JSON as a `json` block in its `## 请求 JSON` section; no separate request .json file is kept, and `assets/*.md` hold descriptions only. `relay/` holds only relay frames.
+- **Character voices**: every character with lines gets one fixed sample `tones/<character>.mp3`; the ledger `tones/tones.md` records the character, voice source, `voice_spec`, sample path, and confirmation state. Voice samples are produced in parallel with reference images and storyboards. If the current identity has no Agent Plan speech subscription, check the Seed-Audio 1.5 alternative in [references/tts.md](references/tts.md) (Chinese).
 - **Music**: videos generated by Seedance do not include theme music or BGM. Music is not written into prompts or request JSON; it may be recorded only as a post-production suggestion in a separate section of `sound.md`.
 
 See [references/assets.md](references/assets.md) (Chinese).
@@ -224,7 +255,7 @@ See [references/assets.md](references/assets.md) (Chinese).
 
 Whenever storyboard Markdown uses an asset from `assets/*.md`, its shot design and prompts must carry that asset's specifications, attributes, applicable state, and dedicated prompt description, following Ark CLI Seedream or Seedance rules for the actual image or video task. Each shot records the source and concrete description; a name, ID, or link alone is insufficient. Complete missing asset information before updating dependent shots. See [asset descriptions in storyboards](references/storyboard.md#分镜中的资产描述).
 
-Turn screenplay beats into a shot plan that can be used directly for generation. Every shot serves a dramatic beat or delivers necessary spatial information.
+Turn screenplay beats into a shot plan that can be used directly for generation. Every shot serves a dramatic beat or delivers necessary spatial information. Storyboards are written in parallel with reference images and voice samples: media is referenced by its agreed path (reference images `@reference/<category>/<ID>.png`, optional voice samples `@tones/<character>.mp3` for eligible dialogue shots, relay frames `@reference/relay/<previous shot ID>-L.png`), so the files need not exist yet; their presence is verified shot by shot at the convergence gate before any video is submitted.
 
 - **Shot design**: Each shot records its episode, scene, and shot ID, duration, shot size, camera height and angle, opening composition, and the information the audience needs to see first. No camera movement is added when a static frame reads more clearly.
 - **Staging**: The screen position, facing, eyeline, movement path, and prop ownership of every character are fixed before the camera is placed. Adjacent shots keep a consistent action axis and screen direction; an axis crossing or a change of direction needs an on-screen cause or a neutral shot that re-establishes the space.
@@ -238,18 +269,18 @@ Timing is reviewed again after any shot change. See [references/storyboard.md](r
 
 Prepare image and video prompts from the actual story, approved character and asset references, and the cached Seedream/Seedance guidance.
 
-- **Image layout**: every reference uses a 16:9 canvas (9:16 only for the tall-build animal combo board) with the watermark off. Characters use one three-view board (front | side | back in equal columns, feet on one baseline, 2K recommended); weapons use one single-object board (centered, long weapons spanning 70-80% of the width); scenes use one setting board per space with clear scene and background layers; props, including costumes and machines, into a simple single-object board or a complex multi-view board (costume boards show the garment laid flat or hanging, never a person wearing it); animals into a horizontal full-body board (16:9, 15% space ahead of the head, 10-15% behind the tail) or a tall-build combo board (9:16, full body on top, two detail cells below). 2K is the main resolution, 1.5K for simple props and simple weapons, with 5-10% margins.
+- **Image layout**: every reference uses a 16:9 canvas (9:16 only for the tall-build animal combo board) with the watermark off. Characters use one three-view board (front | side | back in equal columns, feet on one baseline, 1.5K by default); weapons use one single-object board (centered, long weapons spanning 70-80% of the width); scenes use one setting board per space with clear scene and background layers; props, including costumes and machines, into a simple single-object board or a complex multi-view board (costume boards show the garment laid flat or hanging, never a person wearing it); animals into a horizontal full-body board (16:9, 15% space ahead of the head, 10-15% behind the tail) or a tall-build combo board (9:16, full body on top, two detail cells below). The default resolution is 1.5K (about 2048×1152, 2.36 megapixels at 16:9); 1K is enough for simple props and simple weapons. Keep 5-10% margins.
 - **Transformation states**: when a transformation or form-change state exists, assets add a separate entry and one extra reference image whose colors follow the pre-transformation baseline.
-- **Character image prompts**: The project's visual baseline and character settings are read first, then the prompt is written for its purpose: model sheet, expression sheet, action sheet, costume detail, or video still. Appearance descriptions preserve the character's stable features and the applicable costume/state, and a prompt that uses reference images states what is referenced and what must stay unchanged.
-- **Aspect ratio and resolution**: reference images default to the 16:9 board layout and video defaults to landscape 16:9 (9:16 for vertical projects); a vertical project must confirm whether the reference boards switch to 9:16 so the video is not cropped. Images default to at most 2.61 megapixels and video to 720p. These are defaults only: the user may choose any other ratio or resolution the current image/video models support, verified against the current model documentation and CLI schema before the request.
+- **Character image prompts**: The project's visual baseline and character settings are read first, then the prompt is written for its purpose: three-view board, model sheet, expression sheet, action sheet, costume detail, or video still. Appearance descriptions preserve the character's stable features and the applicable costume/state, and a prompt that uses reference images states what is referenced and what must stay unchanged. Setting boards such as the three-view board are appearance baselines used as Seedance `reference_image`; they are not used as a video first frame.
+- **Aspect ratio and resolution**: reference images default to the 16:9 board layout and video defaults to landscape 16:9 (9:16 for vertical projects); a vertical project must confirm whether the reference boards switch to 9:16 so the video is not cropped. Images default to the 1.5K tier, within the default ceiling of 2.61 megapixels (Seedream 5.5 defaults to 2K when `size` is omitted, so the request states `"size": "1.5K"` explicitly; 2K is used only after the user or the project raises the ceiling), and video to 720p. These are defaults only: the user may choose any other ratio or resolution the current image/video models support, verified against the current model documentation and CLI schema before the request.
 - **Image prompts**: describe composition, character or object identity, materials, lighting, and view requirements, with an aspect ratio that matches the target video.
 - **Video prompts**: describe visible events in time order: performance, camera movement, the role of each reference asset, the speaker of each line, and location-based sound. A shot with dialogue must have dialogue audio; a shot without dialogue keeps ambient or action sound. Appearance and sound descriptions come from the asset library, and theme music and BGM are not added.
-- **Pronunciation and voice**: Keep one approved, fixed-speaker voice sample per character in `$project/tones/character-name.mp3` and reuse it for every shot. Maintain `tones/tones.md` with `character | speaker_id | voice_spec | tone_path | note (source/version/confirmation)`; use `note` for sample source, version, and audition confirmation, not prompt binding or API fields. Prompts must match `voice_spec` and explicitly bind every spoken line to its character and audio index in `content` order, saying to use only the audio tone and not its content or dialogue. Add state-specific samples only when needed and approved, then reuse them by state rather than regenerating per shot. Submit samples as `audio_url` content with role `reference_audio` only when the selected model schema supports it.
+- **Pronunciation and voice**: Keep one approved, fixed voice sample per character with lines in `$project/tones/<character>.mp3` and reuse it only for dialogue shots that support audio references. Omit it in strict first-frame and first/last-frame modes. Samples are synthesized with `scripts/ark_film_voice.py` (it calls `arkcli +gen --modality audio`, which requires an Agent Plan personal or team profile) from the character's voice description and one official voice ID, and become the baseline only after the user approves them by listening. Maintain `tones/tones.md` with `character | speaker_id | voice_spec | tone_path | note (source/version/confirmation)`; use `note` for sample source, version, and audition confirmation, not prompt binding or API fields. Storyboard request JSON references the sample as `@tones/<character>.mp3`, an `audio_url` item with role `reference_audio` numbered in `content` order. Prompts must match `voice_spec` and explicitly bind every spoken line to its character and audio index, saying to use only the audio tone and not its content or dialogue. Samples are neutral short lines without story information and stay within the model's reference-audio duration (2–30 seconds for Seedance 2.5; re-verify). Add state-specific samples only when needed and approved, then reuse them by state rather than regenerating per shot.
 - **Input eligibility and result retention**: Check reference media eligibility, source requirements, task ID lifetime, and output URL lifetime against the actual model and current Ark docs; do not assume a general rule from an offline snapshot. Query tasks and download generated files promptly instead of treating temporary URLs as an archive.
 - **Frame handoff and audio**: First-frame/first-and-last-frame video tasks are mutually exclusive with omni-reference tasks containing reference audio. If both continuity and voice reference are required, pass the approved tail frame as an ordinary reference image and state “the first frame is image N,” accepting weaker first-frame consistency. For strict first-frame matching, use `first_frame` and produce dialogue in post. Verify audio count, duration, format, and size against the actual model ID, current Ark documentation, and schema before each generation; offline snapshots alone do not establish current limits.
 - **Subtitles**: Seedance video must contain no generated or burned-in subtitles, dialogue text, titles, or other overlay text. Create subtitles separately in post from the locked screenplay.
-- **Watermark**: image and video requests explicitly set `"watermark": false`; the image API defaults to watermarking, so the field is never omitted. Watermark stays on only when the user explicitly asks for it.
-- **Request JSON**: each intended image and each shot keeps its native request JSON as a `json` block inside the matching Markdown; no separate request .json file is stored. It contains only fields accepted by the selected model's current API schema; local paths, voice IDs, review status, and other project notes stay out of the request body.
+- **Watermark**: image and video requests explicitly set `"watermark": false`; the image API defaults to watermarking, so the field is never omitted. Watermark stays on only when the user explicitly asks for it. Turning the watermark off does not remove the labeling obligation: before publication the user adds the explicit AI-generated label to the finished video, and the skill lists that as a required step at every handover.
+- **Request JSON**: each intended image's prompt Markdown and each storyboard shot Markdown keeps its native request JSON as a `json` block in its `## 请求 JSON` section; no separate request .json file is stored. It contains only fields accepted by the selected model's current API schema; voice IDs, review status, and other project notes stay out of the request body. The one exception is the `url` of a media content item, which may be a project-relative path (`@reference/…`, `@tones/…`); the executor uploads it through `arkcli +gen` at submission time and replaces it with an accessible address.
 - **Policy check**: Finished prompts are checked against the policy references, and any non-compliant item is corrected before delivery.
 
 Specifications and templates for character images are in [references/seedream-character-image-guide.md](references/seedream-character-image-guide.md) (Chinese).
@@ -269,26 +300,29 @@ A concise summary of the review points is in [references/policy.md](references/p
 
 ### Image generation and review
 
-Images generated from asset Markdown are organized by category under `reference/`: `characters/`, `scenes/`, `weapons/`, `props/`, and `animals/`, matching the five Seedream asset files under `assets/` (costume and machine references live in `props/`); relay frames are kept under `reference/relay/`.
+Images generated from asset Markdown are organized by category under `reference/`: `characters/`, `scenes/`, `weapons/`, `props/`, and `animals/`, matching the five Seedream asset files under `assets/` (costume and machine references live in `props/`); relay frames are kept under `reference/relay/`. Each reference image is paired with a same-named image-prompt Markdown that holds its request JSON and generation records.
 
-- One editable native request JSON is stored as a `json` block inside the image Markdown.
 - The helper can preview a request offline or submit it to Ark once that specific generation is confirmed. Failed requests are not retried automatically, to avoid duplicate charges.
 - Returned images are checked against the screenplay, storyboard, and asset entries: whether identity, costume, and prop ownership are correct, whether the composition fits the shot's purpose, and whether there are malformed limbs, structural defects, unrelated objects, or garbled text.
 - Record the shot, failed acceptance criterion, and diagnosed cause in the corresponding Markdown. Update the single current prompt and related request fields; each new actual generation gets its own record table while earlier generation tables remain intact. Confirm that another remote call is within the current authorization; the Markdown request/response tables remain the traceability record, with no sibling `<base name>.response.json`.
 
+### Character voice samples and review
+
+Sample generation is described under "Generate a character voice sample (TTS)" above. After synthesis, check that the file is a real MP3 within the allowed duration, contains a single voice with no music or sound-effects residue, is a neutral line without story information, and that its `tones/tones.md` row matches the file. Whether the timbre fits the character and whether pronunciation is right is confirmed by the user by listening; the note is then changed to "已确认". A shot uses `reference_audio` only when it has dialogue and the current model/task mode supports voice reference. Silent shots omit the audio item, and strict first-frame mode cannot include it. Only a sample actually referenced by the shot must pass the audio part of that shot's convergence gate.
+
 ### Video generation and review
 
-One editable native request JSON is stored as a `json` block inside each storyboard shot Markdown.
+The video request JSON is kept as a `json` block in the `## 请求 JSON` section of each storyboard shot Markdown, and generated videos are saved under `video/`.
 
-- The video workflow carries forward approved scene and character references. Choose the task mode before handing off a tail frame: use a normal reference image in omni-reference mode when reference audio is needed, or use `first_frame` without reference audio for strict frame matching. The API returns tail frames as JPEG; re-encode as real PNG for relay storage.
+- The video workflow carries forward approved reference images and confirmed voice samples. Choose the task mode before handing off a tail frame: use a normal reference image in omni-reference mode when reference audio is needed, or use `first_frame` without reference audio for strict frame matching. When `return_last_frame=true` is requested, the executor saves the returned tail frame as `reference/relay/<shot ID>-L.png` (a real PNG).
 - Select fields such as `generate_audio` and `return_last_frame` according to each shot's audio and handoff needs. Set them only when the current schema supports them and the shot requires them; they are not mandatory for every shot.
 - After submission, the recorded task ID is polled until the task reaches a final state. If a request times out or its status is unknown, the task is queried instead of resubmitted, and failed tasks are not retried automatically, to avoid duplicate charges.
 - Returned video is checked against the shot plan: event order, camera movement, character facing and lip movement, dialogue ownership and pronunciation, continuity of actions and props, scene lighting, and visual defects. A missing relay frame, one that cannot be decoded, or one that does not match the next shot's handoff state is marked as not passed.
-- Keep exactly one current prompt section in each image/video Markdown file; update it in place when the user revises the prompt. Give each actual generation its own table recording the complete Ark request, Ark response, request hash, task ID, and status. The executor uses an HTML table for multiline JSON so newlines and pipe characters do not break the record. Update that table during asynchronous polling. Resolve active or unknown tasks by task ID before proceeding. Pass `--record-md` when the corresponding Markdown file is not adjacent to the request JSON. Identical completed request hashes are blocked; pass `--regenerate` only when a repeat paid call is intended.
+- Keep exactly one current prompt section in each image/video Markdown file; update it in place when the user revises the prompt. Give each actual generation its own table recording the complete Ark request, Ark response, request hash, task ID, and status. The executor uses an HTML table for multiline JSON so newlines and pipe characters do not break the record. Update that table during asynchronous polling. Resolve active or unknown tasks by task ID before proceeding. Identical completed request hashes are blocked; pass `--regenerate` only when a repeat paid call is intended.
 
 ### Video delivery and post-production handover
 
-A Seedance video is delivered as soon as it is saved under `$project/video/`: named by shot ID, consistent with its Markdown record, and counted only when Ark actually returned it and the download finished. Editing is entirely the user's job in their own video software; the agent does not cut, subtitle, mix, color, or export a master. It hands over the `video/` media, screenplay, storyboard, assets, voice ledger, music suggestions, and optional text materials such as a shot list, duration totals, and subtitle text. Do not use editing to conceal story or generation defects. If new media is necessary, identify the cause, change only the relevant input, and obtain authorization for that generation. See [references/post-production.md](references/post-production.md).
+A Seedance video is ready for delivery only after it is saved under `$project/video/` and passes media review: named by shot ID, consistent with its Markdown record, and counted only when Ark actually returned it and the download finished. Editing is entirely the user's job in their own video software; the agent does not cut, subtitle, mix, color, or export a master. It hands over the `video/` media, screenplay, storyboard, assets, voice ledger, music suggestions, and optional text materials such as a shot list, duration totals, and subtitle text. **Before publication the user adds the explicit AI-generated label to the finished video** (per the AI-generated synthetic content labeling measures and the target platform's rules): the skill turns the platform watermark off at generation time as the project requires, so this step is listed as mandatory at every handover. Do not use editing to conceal story or generation defects. If new media is necessary, identify the cause, change only the relevant input, and obtain authorization for that generation. See [references/post-production.md](references/post-production.md).
 
 ### Creator center and covers
 
@@ -305,15 +339,16 @@ See [references/deliverables.md](references/deliverables.md) (Chinese).
 
 1. Complete and lock the screenplay, story facts, and episode duration.
 2. Have the director write the required asset Markdown from the locked screenplay and current platform prompt rules. Each file carries only its own model's detailed description (Seedream for character, weapons, scene, props, animals; Seedance for actions, sound, effects). When an asset or storyboard file already exists, ask before reusing, replacing, or deleting it.
-3. Generate reference images from the asset Markdown, review them, and mark approved images as the visual baselines for video.
-4. Generate each character's fixed voice sample MP3 from the asset voice description using an Ark-supported TTS model enabled for the current identity; verify its current model ID and schema first; review the sample and register the character-to-file binding, speaker information, and stable voice description in `tones/tones.md`.
-5. After the references and voice bindings are approved, write the shot-by-shot storyboard Markdown from the screenplay and assets. Make each Seedance prompt detailed, temporally ordered, executable within the shot duration, and compliant with current prompt rules and policy requirements.
-6. Once reference images, voice bindings, and storyboard are complete, cross-check IDs, states, source lines, reference bindings, audio order, handoff mode, and current model input eligibility.
-7. Preview offline and complete the hit-rate preflight for current model schema, inputs, continuity, timing, policy, and open issues. Fix hard blockers before submission.
-8. Confirm each specific generation, inspect the actual media, and make the smallest root-cause revision. Keep one current prompt and one table per generation in each Markdown record.
-9. Deliver the approved shot videos to `$project/video/` and hand over the screenplay, storyboard, assets, and voice ledger; the user performs all editing in their own video software.
+3. Run three tracks in parallel. Each depends only on steps 1 and 2, and finishing one never gates another:
+   - **Reference images**: from the Seedream asset descriptions, write the image prompt and request JSON in `reference/<category>/<ID>.md`, generate the images, and review them one by one; a rejected image is never passed to a video task as an approved baseline.
+   - **Character voices**: from the characters' voice descriptions, generate one fixed sample `tones/<character>.mp3` with `scripts/ark_film_voice.py` (Ark TTS); if the current identity has no Agent Plan speech subscription, check the Seed-Audio 1.5 alternative. After the user approves a sample by listening, mark the row in `tones/tones.md` as "已确认". Use it only on shots with dialogue when the current model and task mode support `reference_audio`; silent shots and strict first-frame tasks omit the audio item.
+   - **Storyboard**: the director writes the shot-by-shot storyboard Markdown from the screenplay and assets, referencing reference images and samples by their agreed paths. Make each Seedance prompt detailed, temporally ordered, executable within the shot duration, and compliant with current prompt rules and policy requirements.
+4. At the convergence gate — only once reference images, voice bindings, and storyboard are all complete — cross-check IDs, states, source lines, the actual media files, sample confirmation state, audio order, handoff mode, and current model input eligibility.
+5. Preview offline and complete the hit-rate preflight for current model schema, inputs, continuity, timing, policy, and open issues. Fix hard blockers before submission.
+6. Confirm each specific generation, inspect the actual media, and make the smallest root-cause revision. Keep one current prompt and one table per generation in each Markdown record.
+7. Deliver the approved shot videos to `$project/video/` and hand over the screenplay, storyboard, assets, and voice ledger, reminding the user to add the explicit AI-generated label before publication; the user performs all editing in their own video software.
 
-Do not start a dependent stage before its inputs are complete and approved. When an upstream fact or asset changes, update its source document and recheck all affected references, voice bindings, and storyboard prompts before video generation.
+Before the convergence gate, a missing or delayed track never blocks the other two. After it, when an upstream fact or asset changes, update its source document and recheck all affected references, voice bindings, and storyboard prompts before any further video generation.
 
 ## License and third-party material
 
@@ -338,6 +373,10 @@ Official documents are read from local Markdown caches first, so the same pages 
 | [Create video generation task API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh) | Request fields and structure for creating video tasks. Offline snapshot: `references/official/create-video-generation-task-api.md`. |
 | [Tone ledger template](references/templates/tones.md) | Copy to each project's `tones/tones.md` and record each character's `speaker_id`, stable `voice_spec`, sample path, and optional maintenance note. |
 | [Get video generation task API](https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh) | Querying asynchronous task status and results. Offline snapshot: `references/official/get-video-generation-task-api.md`. |
+| [Agent Plan speech models: personal](https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-personal-voice-model), [team](https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-enterprise-voice-model) | Access to `doubao-seed-tts-2.0` speech synthesis (TTS). Offline snapshots: `references/official/agent-plan-personal-voice-model.md` and `agent-plan-enterprise-voice-model.md` (2026-12-19). |
+| [Doubao speech synthesis 2.0 voice list](https://docs.volcengine.com/docs/DoubaoVoice/Tonelist-1?lang=zh) | Official voice IDs and previews. The page is outside the arkcli docs catalog and is not cached; read it online when choosing a voice. |
+| [Seed-Audio-1.5 tutorial](https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5) | Ark audio generation model (text-to-audio, preset voices), the alternative sample source when no Agent Plan is available. Offline snapshot: `references/official/seed-audio-1-5.md` (2026-12-19). |
+| [Image prompt template](references/templates/reference-image.md), [storyboard shot template](references/templates/storyboard-shot.md) | Skeletons for `reference/<category>/<ID>.md` and `storyboard/<episode>-<scene>-<shot>.md`. |
 | [Seedream prompt manual](https://jimeng.jianying.com/tutorials/seedream-5-5/) | Seedream prompt-writing and image-generation guidance. Offline copy: `references/official/seedream-prompt-manual.html`. |
 | [Micro-drama development measures (2026)](https://www.nrta.gov.cn/art/2026/7/31/art_1588_73827.html) | Requirements related to micro-drama development and distribution. Offline copy: `references/official/policies/policy-microdrama-2026.html`. |
 | [AI-generated synthetic content labeling measures](https://www.nrta.gov.cn/art/2025/3/14/art_113_70340.html) | Labeling requirements for AI-generated and synthetic content. Offline copy: `references/official/policies/policy-ai-label-2025.html`. |
@@ -345,4 +384,4 @@ Official documents are read from local Markdown caches first, so the same pages 
 | [Douyin short-drama mini-program rules](https://partner.open-douyin.com/docs/resource/zh-CN/mini-app/operation/industry-norm/1/short-drama-app-operation) | Operating rules for short dramas distributed through Douyin mini-programs. Offline copy: `references/official/policies/douyin-miniapp-short-drama.html`. |
 | [zenstory-ai/drama-skills (GitHub)](https://github.com/zenstory-ai/drama-skills) | Reference project for writing, breakdown, review, and storyboard methods; this skill paraphrases its methods. License and cached-file records: `references/official/drama-skills-sources.md` and `references/official/drama-skills-LICENSE.txt`. |
 
-Ark and policy snapshots were retrieved on **2026-12-16**; verify the current official versions before use. Third-party materials remain subject to their own terms. The repository MIT License applies only to material covered by that license.
+Ark and policy snapshots were retrieved on **2026-12-16** (the speech-model documents on 2026-12-19); verify the current official versions before use. Third-party materials remain subject to their own terms. The repository MIT License applies only to material covered by that license.

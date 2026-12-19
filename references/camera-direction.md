@@ -92,7 +92,7 @@ For each cut or transition, state the visual or sound cue that motivates it and 
 - Do not add a transition effect unless it is specified, supported, and story-relevant.
 - Preserve sound continuity across cuts when the same physical source continues. Follow project-specific restrictions on music and non-diegetic sound.
 
-For same-location adjacent Seedance shots, begin from the previous shot's actual generated and approved last frame. Design the next camera move from that exact composition. Keep character positions, scale, facing, prop state, lighting, and camera orientation consistent. If the planned move cannot plausibly start from the handoff frame, revise the shot or document a justified scene/time discontinuity; never imply a nonexistent frame exists.
+Storyboards are written in parallel with reference images and voice samples, so at design time the handoff frame does not exist yet. For same-location adjacent Seedance shots, record the relay relation in the shot design ("接 <previous shot ID> 尾帧") and keep the request item at its agreed path (`@reference/relay/<previous shot ID>-L.png`), marked as pending. Before submitting the later shot, wait until the previous shot's video has passed review and its returned last frame has been saved, then verify the path and the picture and design the next camera move from that exact composition. Keep character positions, scale, facing, prop state, lighting, and camera orientation consistent. If the planned move cannot plausibly start from the handoff frame, revise the shot or document a justified scene/time discontinuity; never imply a nonexistent frame exists.
 
 ## 8. Convert the plan into Seedance-ready instructions
 

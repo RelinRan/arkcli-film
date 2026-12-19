@@ -1,5 +1,6 @@
 {
   "retrieved": "2026-12-16",
+  "retrieved_note": "The top-level date covers every file without its own retrieved date; entries that carry their own retrieved date were added later.",
   "ark_cli_version_observed": "1.0.50",
   "ark_docs": [
     [
@@ -37,8 +38,34 @@
     [
       "ark-document-skills.md",
       "https://docs.volcengine.com/docs/ark/ark-document-skills?lang=en"
+    ],
+    [
+      "agent-plan-personal-voice-model.md",
+      "https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-personal-voice-model"
+    ],
+    [
+      "agent-plan-enterprise-voice-model.md",
+      "https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-enterprise-voice-model"
+    ],
+    [
+      "seed-audio-1-5.md",
+      "https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5"
     ]
   ],
+  "voice_docs": {
+    "retrieved": "2026-12-19",
+    "ark_cli_version_observed": "1.0.50",
+    "files": [
+      "agent-plan-personal-voice-model.md",
+      "agent-plan-enterprise-voice-model.md",
+      "seed-audio-1-5.md"
+    ],
+    "voice_catalog": {
+      "url": "https://docs.volcengine.com/docs/DoubaoVoice/Tonelist-1?lang=zh",
+      "status": "not_cached",
+      "note": "豆包语音合成模型 2.0 音色列表 (speaker IDs and previews), linked from seed-audio-1-5.md. It lives on another product documentation site that arkcli docs cannot read (arkcli docs list returned no match on 2026-12-19); read it online when choosing a speaker and state the access date."
+    }
+  },
   "policies": [
     [
       "policies/policy-microdrama-2026.html",
@@ -135,6 +162,27 @@
       "url": "https://docs.volcengine.com/docs/ark/ark-document-skills?lang=en",
       "status": "cached",
       "bytes": 4644
+    },
+    {
+      "path": "agent-plan-personal-voice-model.md",
+      "url": "https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-personal-voice-model",
+      "status": "cached",
+      "retrieved": "2026-12-19",
+      "bytes": 48342
+    },
+    {
+      "path": "agent-plan-enterprise-voice-model.md",
+      "url": "https://ark.volcengine.com/region:cn-beijing/docs/agent-plan-enterprise-voice-model",
+      "status": "cached",
+      "retrieved": "2026-12-19",
+      "bytes": 48401
+    },
+    {
+      "path": "seed-audio-1-5.md",
+      "url": "https://ark.volcengine.com/region:cn-beijing/docs/seed-audio-1-5",
+      "status": "cached",
+      "retrieved": "2026-12-19",
+      "bytes": 44508
     },
     {
       "path": "policies/policy-microdrama-2026.html",

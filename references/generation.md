@@ -1,6 +1,6 @@
 # 请求 JSON 与通用执行器
 
-官方文档正文快照（检索日期见 `references/official/sources.json`）缓存在 references/official/；快照仅代表检索时内容，不保证当前仍有效：ark-cli.md、chat-and-generation.md、seedream-5-5.md、image-generation-api.md、seedance-2-5.md、seedance-2-5-prompt-guide.md、create-video-generation-task-api.md、ark-document-skills.md。
+官方文档正文快照（逐文件检索日期见 `references/official/sources.json`）缓存在 references/official/；快照仅代表检索时内容，不保证当前仍有效：ark-cli.md、chat-and-generation.md、seedream-5-5.md、image-generation-api.md、seedance-2-5.md、seedance-2-5-prompt-guide.md、create-video-generation-task-api.md、get-video-generation-task-api.md、ark-document-skills.md，以及语音模型相关的 agent-plan-personal-voice-model.md、agent-plan-enterprise-voice-model.md、seed-audio-1-5.md（角色样音见 [tts.md](tts.md)）。
 
 ## 官方文档的本地缓存与更新
 
@@ -34,30 +34,115 @@
 
 ## 画幅与分辨率默认规格
 
-默认横屏 16:9，竖屏 9:16；图片与视频默认统一采用横屏比例，图片总像素不超过 261 万像素（2.61 MP），视频分辨率 720p。参考图默认按 16:9 板式生成；视频画幅与项目一致，竖屏项目为 9:16 时需先确认参考图是否改为 9:16 板式，避免 Seedance 裁剪、拉伸或变形。
+默认横屏 16:9，竖屏 9:16；图片与视频统一横屏比例（竖屏项目统一 9:16），参考图默认用 **1.5K 档位**，视频分辨率 720p。参考图默认按 16:9 板式生成；竖屏项目为 9:16 时需先确认参考图是否改为 9:16 板式，避免 Seedance 裁剪、拉伸或变形。
+
+本 skill 的默认验收口径是图片总像素不超过 261 万像素。Seedream 5.5 的档位在 16:9 下约为：1K = 1424×800（约 114 万像素）、1.5K = 2048×1152（约 236 万像素）、2K = 2816×1584（约 446 万像素）。因此：
+
+- 请求 JSON 里必须显式写 `"size": "1.5K"`（简单道具、简单武器可用 `"1K"`）。Seedream 5.5 的 `size` 默认档位是 2K，省略该字段会得到超出默认口径的图。
+- 2K 超出 261 万像素的默认上限，只在用户或项目明确上调后使用，并在该次预检里记录“像素上限已由用户调整为…”。
+- 261 万像素不是平台限制，是本 skill 的默认值；以上档位像素来自 2026-12-16 的官方快照，使用前按当期文档与实际返回核对。
 
 以上是本 skill 的默认值，不是平台唯一允许的规格。用户或项目可指定其他比例与分辨率，只要当前图片/视频模型和当次 CLI schema 支持即可；执行前按当前模型文档与 `supported_params` 核验，不支持的组合先报告并请用户改选，不静默替换成别的规格。以像素值方式请求图片时，须同时满足模型的总像素与宽高比两条限制（离线快照中 Seedream 5.5 为总像素 [921600, 8294400]、宽高比 [1/16,16]，使用前按当期文档核验），不能只满足其一。竖屏项目在开工时确认 9:16，并同步参考图、封面、字幕安全区和成片导出规格。
 
 ## 水印默认关闭
 
-图片和视频生成都必须关闭水印：请求 JSON 显式写入 `"watermark": false`，不依赖模型默认值。Ark 图片生成接口的 `watermark` 默认值为 `true`，不显式关闭会在右下角加“AI 生成”水印；视频生成接口默认 `false`，但仍显式写 `false`，返回尾帧是否带水印同样由该参数决定。执行器在离线预览和提交前检查该字段，缺失或为 `true` 时给出警告，修正请求后再提交。只有用户明确要求水印时才改为 `true`，并在生成记录中注明原因；本机 CLI 若提供 `--watermark` 开关，同样保持关闭，不用 CLI 默认值替代请求体字段。
+图片和视频生成都必须关闭水印：请求 JSON 显式写入 `"watermark": false`，不依赖模型默认值。Ark 图片生成接口的 `watermark` 默认值为 `true`，不显式关闭会在右下角加“AI 生成”水印；视频生成接口默认 `false`，但仍显式写 `false`，返回尾帧是否带水印同样由该参数决定。执行器在离线预览和提交前检查该字段，缺失或为 `true` 时给出警告，修正请求后再提交。只有用户明确要求水印时才改为 `true`，并在生成记录中注明原因；经 `arkcli +gen` 提交时执行器传 `--watermark=false`，同样不用 CLI 默认值替代。
+
+关闭水印不等于免除标识义务：按《人工智能生成合成内容标识办法》和平台要求，对外发布前须由用户在成片上自行添加 AI 生成的显式标识，交付时把这一项列为必办事项（见 [post-production.md](post-production.md)）。
 
 当目标模型和当前 API schema 明确支持 Seedance 2.5 Draft 模式、且用户已同意这一步的额外生成时，可对动作复杂、构图风险高或前镜衔接敏感的镜头先做 480p Draft 预览，先检查动作、调度与提示词意图，再用该 Draft 任务 ID 生成正式片；Seedance 2.5 Flash 不支持该模式，Draft 预览按官方说明计费，故只用于一次完整生成的风险明显高于预览成本的镜头。Draft 与正式片的参数自动复用/禁止重复传入规则、有效期、分辨率和计费按当前官方文档核对。Draft 不作为强制步骤，也不自动生成；若不支持或用户未选此路径，使用增强预检后的正式请求。
 
-JSON 是目标接口的原生请求 body，只放官方文档和当前 model supported_params 支持的字段。图片提示词 Markdown 与图片同基名，放在 `reference/` 对应分类目录，请求 JSON 以 `json` 代码块保存在该 Markdown 中，不再单独保存请求 .json 文件（执行器可直接把该 Markdown 路径当作 request_json 传入）；视频 Markdown 为对应分镜文档，视频文件按项目约定放在 `video/`。对应 Markdown 的提示词部分始终只保留一份当前文本，修改即原位更新。每次真实生成单独建立一张“记录项｜内容”表，包含完整 Ark 请求、Ark 实际响应、request hash、task ID 和状态；项目级操作日志另记在 `$项目文件夹/record/`，按时间写明做了什么、涉及哪些文件、结果与原因，与 Markdown 内的生成记录表互补，便于溯源和快速定位问题；生成器用 HTML 表格容纳多行 JSON，避免 Markdown 管道表被换行或竖线破坏。异步轮询只更新对应生成表，不覆盖其他轮次的记录。对提交中、已提交或状态未知的任务，必须先按 task ID 查询，不能重复提交。请求与响应完整保存在记录表和同一 Markdown 内的机器可读记录中；不另存同基名 `.response.json` 或 `.execution.json`。分镜 Markdown 本身保存请求 JSON 时，直接把该 Markdown 路径作为 request_json 传入；分镜与请求分处两地时才用 `--record-md` 指向记录文档。新视频任务超时或进程中断后，用 `python scripts/ark_film_generate.py --record-md storyboard/EP001-S001-001.md --resume-task <task-id> --confirm` 续查和续下载，不重新提交；同步生图响应已记录而本地保存中断时，用 `--record-md <image.md> --resume-record <record-id> --confirm` 续存文件。相同 request hash 已完成时，执行器拒绝重复提交；若确需再次付费生成，必须显式加 `--regenerate`。失败不自动重试。任务及项目路径保存在 Markdown 记录中，以支持从原位置续存。任务提交后记录 task ID 并尽快轮询/下载；任务 ID、媒体 URL 的有效期按提交当时的官方文档核验并及时转存。成功后下载 video_url；若请求尾帧，则要求 last_frame_url 并转存接力目录，尾帧按实际返回格式解码后再编码为目标格式。图片按 data[].url 或 data[].b64_json 落盘。
+## 请求 JSON 与生成记录的位置
+
+JSON 是目标接口的原生请求 body，只放官方文档和当前 model supported_params 支持的字段。唯一的例外是素材内容项的 `url` 可写 `@项目相对路径`（见下文“本地素材如何进入请求”），由执行器在提交时换成可访问地址。
+
+- **图片**：图片提示词 Markdown 与图片同基名，放在 `reference/` 对应分类目录（`reference/characters/C01.md` ↔ `C01.png`），请求 JSON 以 `json` 代码块保存在该 Markdown 的 `## 请求 JSON` 小节下；不再单独保存请求 .json 文件。
+- **视频**：分镜 Markdown 就是对应的记录文档，请求 JSON 同样写在它的 `## 请求 JSON` 小节下；视频文件保存在项目根目录的 `video/`。
+- 每份 Markdown 的提示词部分始终只保留一份当前文本，修改即原位更新。其他 JSON（素材内容项说明、示例）不要放在标题含“请求”的小节下，执行器会把该小节下的 `json` 代码块当作请求体；出现两个不同的候选请求时执行器报错而不是猜测。
+- 每次真实生成单独建立一张“记录项｜内容”表（执行器写入 `## Ark 生成记录`），完整记录 Ark 请求、Ark 实际响应、request hash、task ID、状态，以及路由、CLI 参数、上传的本地素材清单、落盘路径和备份路径。不同生成轮次不能合并，同一轮次也不能拆成多张表；生成器用 HTML 表格容纳多行 JSON，避免 Markdown 管道表被换行或竖线破坏。异步轮询只更新对应生成表，不覆盖其他轮次的记录。
+- 项目级操作日志另记在 `$项目文件夹/record/`，按时间写明做了什么、涉及哪些文件、结果与原因，与 Markdown 内的生成记录表互补，便于溯源和快速定位问题。
+- 请求与响应完整保存在记录表和同一 Markdown 内的机器可读记录中；不另存同基名 `.response.json` 或 `.execution.json`。生成日期、落盘路径和媒体验收结论另写在 `## 媒体验收` 小节，不伪装成 Ark 响应字段。
+
+成功后执行器立即转存结果（图片、视频的地址有时效）：图片按 `data[].url` 或 `data[].b64_json` 落到该图片 Markdown 的同目录、同基名；视频下载到 `video/<分镜基名>.mp4`（请求 mov 时为 `.mov`）；请求了尾帧时要求 `last_frame_url`，下载后转存为 `reference/relay/<分镜基名>-L.png`（尾帧按实际返回格式解码后再编码为 PNG）。覆盖已有文件前，执行器先把原文件复制到 `$项目文件夹/back/`。`--project-root` 指向项目根目录；它是本地输出路径，不是 API JSON 字段。其他项目按其 AGENTS.md 和用户指定路径执行。
 
 Seedance 音频/视频/图片数量、格式、单段时长、总时长、文件大小、请求体大小、任务 ID 和产物 URL 有效期会随模型、版本、任务模式和 API schema 改变。每次生成前按当前实际 model ID/endpoint 查询 Ark 官方模型文档与 `supported_params`，并核对本机 CLI schema；将核验日期、来源和实际限制写入当次预检。离线快照不能作为当前调用的唯一依据。当前没有可引用的实时官方文档正文，因此本技能不声明这些数值限制已得到最新核验。
 
-执行前对本机CLI核对：版本、Action注册、公开schema。不得预设或照搬 raw Action 名称。实际执行前必须从本机 `arkcli api --list` 和 `arkcli docs apis spec`（以当前 `--help` 确认的语法为准）定位图片/视频 Action 的准确名称、输入结构和返回结构；无法确认时停止，不猜测。保留整个payload原样传递；Runner不将字段映射到不完整的+gen flags。
+## 执行器用法
 
-将 scripts/ark_film_generate.py 复制至项目 scripts/。视频请求 JSON 与分镜 Markdown 分目录时，运行器需使用 `--record-md storyboard/EP001-S001-001.md` 指向唯一记录文档。
-离线预览：python scripts/ark_film_generate.py path/to/P001.md --kind image|video（Markdown 内含 `json` 请求块；旧的独立 request.json 仍兼容）
-真实API：仅用户明确授权本次生成后，加 --confirm。先确认模型ID、费用/数量、引用素材、prompt、输出位置及JSON字段。视频超时或提交状态未知时查询任务，不重提。
+通用图片/视频执行器为 `scripts/ark_film_generate.py`，与 `ark_film_preflight.py`、`ark_film_voice.py` 一起复制到项目 `scripts/`（保持原文件名）后以请求 Markdown 为输入。
 
-成功回传与本地输出下载可能是不同步骤。以 Ark 返回实际结果为准；PNG/JPG、视频和return-last-frame下载须按媒体类型核验并保存到规定目录。失败不伪称已生成。
+新视频提交前自动执行当前镜头的项目预检。缺项时不调用 Ark、不写记录，续查与续下载不受此检查阻挡。全项目扫描、单镜检查、自定义目录与人工核验边界见 [preflight.md](preflight.md)。
 
+| 目的 | 命令 | 网络 | 写入 |
+|---|---|---|---|
+| 离线预览（默认） | `python scripts/ark_film_generate.py storyboard/EP001-S001-001.md --kind video` | 无 | 无 |
+| arkcli 客户端预览 | 同上，加 `--dry-run` | 无（arkcli 自行拦截） | 无 |
+| 真实生成（需用户对该次生成的明确授权） | 同上，加 `--confirm` | 有 | 记录表、媒体文件、`back/` 备份 |
+| 续查、续下载已记录的视频任务 | `--record-md storyboard/EP001-S001-001.md --resume-task <task-id> --confirm` | 只查询与下载，不重新提交 | 更新该条记录 |
+| 续存已返回的图片 | `--record-md reference/characters/C01.md --resume-record <record-id> --confirm` | 只下载 | 更新该条记录 |
+| 把查到的任务接到卡住的记录上 | `--record-md <Markdown> --attach-task <record-id> --task-id <task-id> --confirm` | 查询与下载 | 更新该条记录 |
+| 关闭确认无任务的记录 | `--record-md <Markdown> --abandon-record <record-id> --note "<原因>" --confirm` | 无 | 更新该条记录 |
 
-> `--project-root` 指向项目根目录时，成片写入 `video/`；这是本地输出路径，不是 API JSON 字段。其他项目按其 AGENTS.md 和用户指定路径执行。
+- `--kind image|video`：请求类型；离线预览时可省略，由请求形状推断。`--project-root` 指定项目根目录（默认从请求文件所在位置向上探测含 `assets/`、`screenplay/`、`storyboard/` 等的目录）。
+- `--dry-run` 由 arkcli 校验参数并返回客户端预览（`dry_run: true`），零网络、不写记录；它不校验模型与账号权限，通过不代表能真实提交。
+- `--confirm` 同时授权：提交这一次生成、把请求引用的本地素材上传到账号的 TOS、轮询任务、下载结果到项目目录。提交前先确认模型 ID、费用/数量、引用素材、提示词、输出位置及 JSON 字段。
+- `--profile <名称>` 让本次提交和后续轮询使用同一身份，不改默认 profile。显式指定的名称会写入生成记录，恢复任务时默认沿用该名称，也可用本次的 `--profile` 覆盖。旧记录没有保存身份时，恢复前按原提交身份显式指定。
+- `--inline-local`：仅图片的 `+gen` 路由可用，把本地参考图改为 base64 内联而不上传 TOS；视频和音频不能内联。
+- `--regenerate`：相同请求已完成时执行器拒绝重复提交；确需再次付费生成必须显式加该开关。
+- 退出码 0 表示生成已完成、预览通过或 `--abandon-record` 成功关闭记录。退出码 1 表示执行失败，包括 Ark 失败或取消、下载失败、未提交及记录错误。退出码 2 表示任务待完成、轮询等待结束或 argparse 拒绝命令行参数，因此还须结合输出和记录状态判断。`--attach-task` 绑定后立即查询一次，按查询结果返回退出码。新任务轮询最长约 30 分钟，每 15 秒查询一次。
+- 失败不自动重试。执行器在调用 CLI 前先做本地校验，校验不过的请求不留下记录。
+
+## 本地素材如何进入请求
+
+素材内容项的 `url` 有三种写法，执行器据此自动选择路由：
+
+| `url` 写法 | 路由 | 说明 |
+|---|---|---|
+| `@reference/characters/C01.png`、`@tones/林云舟.mp3`（`@` 加项目相对路径） | `arkcli +gen`（`route=gen`） | 素材作为 `--input <role>:@文件` 交给 arkcli，由它上传到账号的 TOS 后再提交；视频的其余顶层字段经 `--extra-body` 原样合并，图片经专用 flag（`--size`、`--output-format`、`--response-format`、`--seed`、`--guidance-scale`、`--watermark`）传入 |
+| `https://…` | raw API（`route=api`） | `arkcli api <action> --params '<整份 JSON>'`，请求体原样提交 |
+| `data:image/png;base64,…` | raw API | 原样提交，但整份 JSON 必须放得进命令行（Windows 约 3.2 万字符）；音频和高清图通常放不下，改用上面两种 |
+
+规则：
+
+- `@` 路径是本 skill 引用项目内文件的写法，不是 Ark API 的取值；直接调用 Ark API 时必须换成公网 URL 或 data URL。
+- `+gen` 路由要求 `content` 里恰好一个 `text` 项（完整提示词），其余为 `image_url` / `video_url` / `audio_url` 项，按 `content` 中的先后顺序上传，每个素材项写明 `role`（只有单图首帧任务可省略）；提示词里的“图片N”“音频N”按同类素材在该顺序中的序号编号。
+- 执行器在 `+gen` 路由上拒绝提交的情形：本地文件不存在；扩展名与素材项类型不符（`+gen` 按扩展名区分图片/视频/音频，不认识的格式会被它静默丢弃）；`@路径` 与 `data:` / `asset://` 混用；一条请求里出现两个文本项；图片请求带有 `+gen` 没有对应 flag 的字段（如 `background`）——这类请求需把参考图放到 HTTPS 地址后走 raw API，由 Ark 校验。
+- 上传需要账号已开通 TOS。未开通时 arkcli 在上传前失败并返回 `tos_not_activated`，执行器记为 `not_submitted`；如实报告并停止，不改 role、不换模型、不用真实提交反复试错。
+- `+gen` 的 `--model`：Agent Plan profile 使用套餐内的图片/视频模型 ID 或别名（以 `arkcli resources list --modality image|video` 的返回为准）；Platform / Coding Plan profile 使用已部署的 `ep-*` 接入点 ID。
+- 真实上传与提交在本次修复中未实测（只允许预览）；首次真实使用时先用一个镜头核对上传、提交与落盘，再批量提交。
+
+## 状态与恢复
+
+执行器把每次提交的结果写成明确状态，状态决定下一步：
+
+| 状态 | 含义 | 下一步 |
+|---|---|---|
+| `not_submitted` | 执行器证明请求没有发到 Ark：本地校验未过、命令行超长、arkcli 参数校验拒绝、TOS 未开通、CLI 无法启动 | 修正请求后可直接重提 |
+| `submitting` | 提交过程中进程被中断，没有记录到 task ID | 同 `unknown_or_running` 的三步处理 |
+| `submitted` | 已记录 task ID，尚未查到终态 | `--resume-task <task-id> --confirm` 续查与续下载 |
+| `unknown_or_running` | 提交结果无法证明：网络中断、CLI 异常退出或超时，或任务仍在运行 | **不得重复提交**，按下面三步处理 |
+| `succeeded` / `download_failed` | Ark 已返回结果，下载或转存未完成 | 视频 `--resume-task`、图片 `--resume-record <record-id>`，只续存不重新生成 |
+| `completed` | 结果已下载并落盘 | 进入 [media-review.md](media-review.md) 的媒体验收 |
+| `failed` / `cancelled` | Ark 明确失败或取消 | 按“失败归因与单变量修订”修改后重新取得授权再提交 |
+| `abandoned` | 人工确认 Ark 上没有需要跟踪的任务后关闭的记录 | 修正后可作为新的一次生成提交 |
+
+处理 `unknown_or_running`：
+
+1. `arkcli gen list --format json` 查看 Ark 任务列表（只读）。
+2. 找到对应任务：`python scripts/ark_film_generate.py --record-md <Markdown> --attach-task <record-id> --task-id <task-id> --confirm`，把任务 ID 绑到该记录并续查、续下载。
+3. 确认没有任务被创建：`--record-md <Markdown> --abandon-record <record-id> --note "<确认依据>" --confirm` 关闭记录，再修正并重提。
+
+同一 Markdown 里存在未到终态的记录时，执行器拒绝提交新的生成，避免重复付费。执行器内部最长等待一次 CLI 调用 900 秒；超时按提交结果未知处理（视频记为 `unknown_or_running`，同步图片记为 `failed`），不当作已确认失败。任务提交后尽快轮询/下载，任务 ID 与媒体 URL 的有效期按提交当时的官方文档核验并及时转存。
+
+## 运行环境与依赖
+
+- **Python 3.9+**（仅标准库；本机 3.9.25 验证）。
+- **输出编码**：脚本输出被管道或 Agent 捕获时一律用 UTF-8，中文路径、台账行和提示不会乱码；在交互式控制台里沿用控制台自己的编码。设置了 `PYTHONIOENCODING` 或 `PYTHONUTF8` 时以该设置为准。文件读写始终是 UTF-8，与系统代码页无关。
+- **Pillow**：仅在视频请求 `return_last_frame=true`、需要把返回的尾帧转成 PNG 时使用；缺少 Pillow 时执行器会拒绝这类请求。
+- **身份配置**由 arkcli 管理。图片/视频和样音脚本不会自动读取项目 `settings/*.json` 或导入其中的凭证，使用既有 arkcli 身份及显式 `--profile`。`settings/` 是用户维护的资料目录。
+- **arkcli**：1.0.50 实测。执行器使用的 raw Action（图片 `arkruntime.generate_images`、视频 `arkruntime.create_content_generation_task`、查询 `arkruntime.get_content_generation_task`）与 `+gen` 的 flag 都来自该版本；CLI 升级后先用 `arkcli --version`、`arkcli api --list`、`arkcli +gen --help` 和离线预览 / `--dry-run` 重新确认，名称或 flag 不一致时停止并报告，不猜测、不改用名称相近的 Action。不能从 Action 注册推断模型开通或账号权限。
+- **Windows**：执行器直接调用 shim 背后的 `arkcli-windows-*.exe`（`.cmd` shim 会把参数交给 cmd.exe，丢失 JSON 引号并重新解析 `| < > &`）。自动查找失败时，把环境变量 `ARKCLI_FILM_CLI` 指向该可执行文件。
+- 执行器按 arkcli-shared 协议自动带上调用归因环境变量（`ARKCLI_CALLER_TYPE=ai_agent`、`ARKCLI_CALLER_NAME`、`ARKCLI_SKILL_NAME=arkcli-film`、`ARKCLI_NO_UPDATE_NOTIFIER=1`）；在 Claude Code 之外运行时可预先设置 `ARKCLI_CALLER_NAME`（codex / opencode / openclaw / trae / cursor），否则记为 `unknown_agent`。
 
 ## 正文与资产的请求转换
 
