@@ -200,7 +200,7 @@ The complete rules for each workflow are in the matching document under `referen
 
 ### Screenplay review
 
-Review a script item by item with [references/review.md](references/review.md): general drama criteria cover theme, structure, characterization, conflict, dialogue and scenes, feasibility, and compliance, plus a per-topic pass over plot, theme, emotion, comedy, fights, action, characters, weapons, scenes, costumes, machinery, props, effects, and dialogue. Science-fiction scripts add criteria for the sci-fi premise, dramatic tension, thematic expression, audiovisual potential, and production feasibility. Findings cite the episode, scene, or line, propose the smallest fix, and note whether duration or storyboards are affected.
+Review a script item by item with [references/review.md](references/review.md). Every script gets the general criteria: ten dimensions covering theme, structure, characterization, conflict, pacing and hooks, continuity and information, dialogue and scenes, feasibility, setting consistency, and compliance, plus a per-topic pass over plot, theme, emotion, comedy, fights, action, characters, weapons, scenes, costumes, machinery, props, effects, animals, sound, and dialogue. Scripts built on a non-real-world setting (science fiction, fantasy, and similar genres) add setting-specific points to the same rows, so the result is one conclusion table. Each verdict is pass, issue, pending, or not applicable; issues are marked blocking or advisory, cite the episode, scene, or line, propose the smallest fix, and note whether duration or storyboards are affected.
 
 ### Screenwriting
 
