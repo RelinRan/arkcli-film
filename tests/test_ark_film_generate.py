@@ -1,7 +1,10 @@
+import base64
+import html
 import importlib.util
 import io
 import json
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -20,12 +23,52 @@ SPEC.loader.exec_module(film)
 CREATE = film.CREATE["video"]
 TRICKY = {"model": "model-id", "prompt": '中文 | <tag> & 100% ^ "引号" \\ 反斜杠', "watermark": False}
 COMPACT = lambda body: json.dumps(body, ensure_ascii=False, separators=(",", ":"))  # noqa: E731
+# The empty records table a Markdown starts with; the executor swaps it for its own rows.
+RECORD_SKELETON = "| 时间 | 请求 | 响应 | 状态 |\n|---|---|---|---|\n| — | 尚无生成记录 | — | — |\n"
+RECORD_HEADER = "<thead><tr><th>时间</th><th>请求</th><th>响应</th><th>状态</th></tr></thead>"
+ROWS = lambda text: re.findall(r"<tr><td>.*?</tr>", text, re.S)  # noqa: E731  data rows of the records table
+ASSET_SOURCES = "- 资产来源：`assets/character.md` / [C01]；服装：`assets/props.md` / [P010]\n\n"
 
 
-def write_request(path, body, heading="## 请求 JSON", extra=""):
+def legacy_record(entry):
+    """A record as the executor wrote it before the horizontal table: one vertical table per generation."""
+    payload = base64.urlsafe_b64encode(COMPACT(entry).encode("utf-8")).decode("ascii")
+    rows = [("Ark 请求", entry.get("request")), ("Ark 响应", entry.get("response")),
+            ("Ark 执行状态", {"status": entry.get("status"), "task_id": entry.get("task_id")})]
+    table = ["<table>", "<thead><tr><th>记录项</th><th>内容</th></tr></thead>", "<tbody>"]
+    for label, value in rows:
+        encoded = json.dumps(value, ensure_ascii=False, indent=2) if value is not None else "待生成"
+        table.append(f"<tr><th>{label}</th><td><details><summary>查看完整记录</summary><pre>{html.escape(encoded)}</pre></details></td></tr>")
+    table.extend(["</tbody>", "</table>"])
+    return (f"<!-- ARKCLI_GENERATION:{entry['record_id']}:START -->\n### 生成记录 {entry.get('generation_number')}\n\n"
+            + "\n".join(table) + "\n\n" + f"<!-- ARKCLI_DATA:{payload} -->\n<!-- ARKCLI_GENERATION:{entry['record_id']}:END -->")
+
+
+def binding_tables(body):
+    """The two binding tables of the current storyboard template, derived from a request body."""
+    counts = {"image_url": 0, "video_url": 0, "audio_url": 0}
+    names = {"image_url": "图片", "video_url": "视频", "audio_url": "音频"}
+    binding = ["| 素材编号 | 资产ID | 素材类型 | 文件路径 | role | 提供什么 / 参考什么 |", "|---|---|---|---|---|---|"]
+    voice = ["| 音频编号 | 角色 | 样音路径 | voice_spec | 台词与时间窗 | 语气 |", "|---|---|---|---|---|---|"]
+    for item in body.get("content", []):
+        kind = item.get("type")
+        if kind not in counts:
+            continue
+        counts[kind] += 1
+        number, url = names[kind] + str(counts[kind]), item[kind]["url"]
+        binding.append(f"| {number} | C01 | 参考素材 | `{url}` | {item.get('role') or 'first_frame'} | 外观基准 |")
+        if kind == "audio_url":
+            voice.append(f"| {number} | 林云舟 | `{url}` | 中低音 | 2–4 秒 | 平静 |")
+    if not counts["audio_url"]:
+        voice.append("| 不适用 | — | — | — | — | — |")
+    return "## 资产绑定\n\n" + "\n".join(binding) + "\n\n## 音色绑定\n\n" + "\n".join(voice) + "\n\n"
+
+
+def write_request(path, body, heading="## 请求 JSON", extra="", prompt_heading="## 视频提示词", records=None):
     path.parent.mkdir(parents=True, exist_ok=True)
-    text = (f"# {path.stem}\n\n{extra}## 对应的全部提示词内容\n\n当前提示词。\n\n{heading}\n\n"
-            f"```json\n{json.dumps(body, ensure_ascii=False, indent=2)}\n```\n\n## Ark 生成记录\n")
+    text = (f"# {path.stem}\n\n{extra}{prompt_heading}\n\n当前提示词。\n\n{heading}\n\n"
+            f"```json\n{json.dumps(body, ensure_ascii=False, indent=2)}\n```\n\n"
+            + (film.LEDGER_HEADING + "\n\n" + RECORD_SKELETON if records is None else records))
     path.write_text(text, encoding="utf-8")
     return path
 
@@ -194,6 +237,34 @@ class MarkdownLedgerTests(unittest.TestCase):
             film.atomic_write(self.path, "runner update", expected_bytes=before)
         self.assertEqual(self.path.read_bytes(), b"user edit")
 
+    def test_atomic_write_refuses_when_another_writer_holds_the_path_lock(self):
+        self.path.write_bytes(b"original")
+        lock = self.path.with_name(self.path.name + ".arkcli.lock")
+        lock.write_text(str(os.getpid()) + " held", encoding="utf-8")
+        with self.assertRaisesRegex(RuntimeError, "Concurrent write in progress"):
+            film.atomic_write(self.path, "runner update", expected_bytes=b"original")
+        self.assertEqual(self.path.read_bytes(), b"original")
+        self.assertTrue(lock.exists())
+
+    def test_atomic_write_recovers_a_lock_left_by_a_dead_process(self):
+        self.path.write_bytes(b"original")
+        lock = self.path.with_name(self.path.name + ".arkcli.lock")
+        lock.write_text(str(os.getpid()) + " stale", encoding="utf-8")
+        with mock.patch.object(film, "process_is_alive", return_value=False):
+            film.atomic_write(self.path, "runner update", expected_bytes=b"original")
+        self.assertEqual(self.path.read_text(encoding="utf-8"), "runner update")
+        self.assertFalse(lock.exists())
+
+    def test_lock_metadata_failure_cleans_up_lock_file(self):
+        target = Path(self.temp.name) / "target.md"
+        target.write_bytes(b"original")
+        lock = target.with_name(target.name + ".arkcli.lock")
+        with mock.patch.object(film.os, "write", side_effect=OSError("disk full")):
+            with self.assertRaisesRegex(OSError, "disk full"):
+                film.atomic_write(target, "new")
+        self.assertFalse(lock.exists())
+        self.assertEqual(target.read_bytes(), b"original")
+
     def test_legacy_migration_preserves_human_notes(self):
         legacy = '{"status":"submitted","task_id":"task-1","kind":"video"}'
         self.path.write_text(
@@ -216,7 +287,8 @@ class MarkdownLedgerTests(unittest.TestCase):
         with film.MarkdownLedger(self.path) as ledger:
             self.assertEqual(len(ledger.entries), 1)
         content = self.path.read_text(encoding="utf-8")
-        self.assertIn("## Ark 生成记录", content)
+        self.assertIn("## 生成记录", content)
+        self.assertNotIn("## Ark 生成记录", content)
         self.assertTrue(content.startswith("# Shot\n"))
 
     def test_legacy_migration_write_failure_keeps_original_file(self):
@@ -246,18 +318,175 @@ class MarkdownLedgerTests(unittest.TestCase):
         with self.assertRaisesRegex(RuntimeError, "Invalid saved_files"):
             ledger._parse()
 
-    def test_first_record_replaces_the_template_placeholder_line(self):
+    def test_first_record_replaces_the_template_placeholder_but_not_the_review_section(self):
         path = Path(self.temp.name) / "shot.md"
         path.write_text(
-            "# Shot\n\n## 对应的全部提示词内容\n\n提示词\n\n## 请求 JSON\n\n```json\n{\"model\": \"m\"}\n```\n\n"
-            "## Ark 生成记录\n\n尚无生成记录。\n\n## 媒体验收\n\n尚无生成记录。\n", encoding="utf-8")
+            "# Shot\n\n## 视频提示词\n\n提示词\n\n## 请求 JSON\n\n```json\n{\"model\": \"m\"}\n```\n\n"
+            "## 生成记录\n\n" + RECORD_SKELETON + "\n## 媒体验收\n\n尚无生成记录。\n", encoding="utf-8")
         with film.MarkdownLedger(path) as ledger:
             ledger.save(self.entry())
         content = path.read_text(encoding="utf-8")
         self.assertEqual(content.count("尚无生成记录。"), 1)  # the review section keeps its own placeholder
-        self.assertLess(content.index("### 生成记录"), content.index("## 媒体验收"))
+        self.assertNotIn("| 时间 | 请求 | 响应 | 状态 |", content)
+        self.assertLess(content.index("</table>"), content.index("## 媒体验收"))
         self.assertIn('{"model": "m"}', content)
         self.assertNotIn("ARKCLI_GENERATION", content.split("## 媒体验收")[1])
+        for other in ("尚无生成记录。\n", "No generation records yet.\n"):
+            path.write_text("# Shot\n\n## 生成记录\n\n" + other, encoding="utf-8")
+            with film.MarkdownLedger(path) as ledger:
+                ledger.save(self.entry())
+            self.assertNotIn("records yet", path.read_text(encoding="utf-8"))
+            self.assertNotIn("尚无生成记录", path.read_text(encoding="utf-8"))
+
+    def test_notes_written_into_the_records_section_are_kept(self):
+        self.path.write_text("# Shot\n\n## 生成记录\n\n人工备注：这一镜返修过两次。\n", encoding="utf-8")
+        with film.MarkdownLedger(self.path) as ledger:
+            ledger.save(self.entry())
+            ledger.save(dict(self.entry(), record_id="22345678-1234-1234-1234-123456789abc"))
+        content = self.path.read_text(encoding="utf-8")
+        self.assertEqual(content.count("人工备注：这一镜返修过两次。"), 1)
+        self.assertEqual(content.count("<table>"), 1)
+
+    def test_each_execution_is_one_row_of_a_single_horizontal_table(self):
+        first = self.entry()
+        second = dict(self.entry(), record_id="22345678-1234-1234-1234-123456789abc", generation_number="2",
+                      response={"id": "cgt-2"}, status="submitted")
+        with film.MarkdownLedger(self.path) as ledger:
+            ledger.save(first)
+            ledger.save(second)
+            first.update(status="completed", response={"video_url": "https://example.invalid/v.mp4"})
+            ledger.save(first)  # polling updates its own row instead of adding one
+        content = self.path.read_text(encoding="utf-8")
+        self.assertEqual(content.count("<table>"), 1)
+        self.assertEqual(content.count(RECORD_HEADER), 1)
+        rows = ROWS(content)
+        self.assertEqual([row.count("第 1 次生成") for row in rows], [1, 0])
+        self.assertEqual([row.count("第 2 次生成") for row in rows], [0, 1])
+        self.assertIn("<td>completed<br><details><summary>查看状态 JSON</summary>", rows[0])
+        self.assertIn('"id": "cgt-2"', rows[1])
+        self.assertIn("<td>submitted<br><details><summary>查看状态 JSON</summary>", rows[1])
+        self.assertTrue(rows[1].endswith("</pre></details></td></tr>"))
+        self.assertTrue(rows[0].index("查看请求 JSON") < rows[0].index("查看响应 JSON") < rows[0].index("查看状态 JSON"))
+        # One HTML block: a blank line inside the table would end it and expose the JSON as Markdown.
+        self.assertNotIn("\n\n", content[content.index("<table>"):content.index("</table>")])
+        with film.MarkdownLedger(self.path) as ledger:
+            stored = [item["entry"] for item in film.ledger_entries_in_order(ledger)]
+        self.assertEqual([item["status"] for item in stored], ["completed", "submitted"])
+        self.assertEqual(stored[0]["response"], {"video_url": "https://example.invalid/v.mp4"})
+
+    def test_cells_show_json_as_json_without_entity_encoded_quotes(self):
+        entry = self.entry()
+        entry["request"] = dict(TRICKY)
+        entry["error"] = "line one\nline two <script>"
+        entry["status"] = "download_failed"
+        row = film.record_row(entry)
+        expected = json.dumps(dict(TRICKY), ensure_ascii=False, indent=2).replace("&", "&amp;").replace("<tag>", "&lt;tag&gt;")
+        self.assertIn("<pre>" + expected + "</pre>", row)
+        self.assertNotIn("&quot;", row)
+        self.assertNotIn("&#x27;", row)
+        self.assertIn("download_failed<br>line one<br>line two &lt;script&gt;", row)
+        self.assertIn("无响应</td>", film.record_row(dict(entry, response=None)))
+        self.assertIn("无请求</td>", film.record_row(dict(entry, request=None)))
+        self.assertIn("时间未记录", film.record_row({"record_id": "x"}))
+        self.assertIn("not_submitted<br>", film.record_row({"record_id": "x", "status": "not_submitted"}))
+
+    def test_vertical_records_of_older_projects_fold_into_the_horizontal_table(self):
+        old = dict(self.entry(), record_id="11111111-1111-1111-1111-111111111111", generation_number="1",
+                   status="completed", task_id="task-1", response={"video_url": "https://example.invalid/old.mp4"})
+        middle = dict(self.entry(), record_id="22345678-1234-1234-1234-123456789abc", generation_number="2",
+                      status="failed", task_id="task-2", error="rejected by Ark")
+        self.path.write_text(
+            "# Shot\n\n## 视频提示词\n\n提示词\n\n## Ark 生成记录\n\n人工备注：保留我\n\n"
+            + legacy_record(old) + "\n\n" + legacy_record(middle) + "\n\n## 媒体验收\n\n- 状态：待验收\n", encoding="utf-8")
+        with film.MarkdownLedger(self.path) as ledger:
+            self.assertEqual(len(ledger.entries), 2)  # files written by the earlier layout still load
+            ledger.save(self.entry())
+        content = self.path.read_text(encoding="utf-8")
+        self.assertIn("## 生成记录", content)
+        self.assertNotIn("## Ark 生成记录", content)
+        for stale in ("### 生成记录", "记录项", "查看完整记录"):
+            self.assertNotIn(stale, content)
+        self.assertEqual(content.count("<table>"), 1)
+        self.assertEqual(len(ROWS(content)), 3)
+        self.assertLess(content.index("人工备注：保留我"), content.index("<table>"))
+        self.assertLess(content.index("</table>"), content.index("## 媒体验收"))
+        rows = ROWS(content)
+        self.assertIn("https://example.invalid/old.mp4", rows[0])
+        self.assertIn("rejected by Ark", rows[1])
+        with film.MarkdownLedger(self.path) as ledger:
+            stored = [item["entry"] for item in film.ledger_entries_in_order(ledger)]
+        self.assertEqual([item["record_id"] for item in stored], [old["record_id"], middle["record_id"], self.entry()["record_id"]])
+        self.assertEqual((stored[0]["status"], stored[0]["response"]), ("completed", old["response"]))
+        self.assertEqual((stored[1]["task_id"], stored[1]["error"]), ("task-2", "rejected by Ark"))
+        self.assertEqual(stored[2]["generation_number"], "1")
+
+    def test_a_file_with_crlf_line_endings_keeps_them_and_one_table(self):
+        # A project checked out by git with core.autocrlf=true, or saved by an editor that uses CRLF.
+        second = dict(self.entry(), record_id="22345678-1234-1234-1234-123456789abc", generation_number="2")
+        self.path.write_bytes("# Shot\r\n\r\n## 生成记录\r\n\r\n人工备注：保留\r\n\r\n## 媒体验收\r\n\r\n- 状态：待验收\r\n".encode("utf-8"))
+        with film.MarkdownLedger(self.path) as ledger:
+            ledger.save(self.entry())
+            raw = self.path.read_bytes()
+            self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))  # every line, the rows of the table included
+            ledger.save(second)
+            raw = self.path.read_bytes()
+            self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))
+        content = raw.decode("utf-8")
+        self.assertFalse(raw.startswith(b"\xef\xbb\xbf"))
+        self.assertEqual(content.count("<table>"), 1)
+        self.assertEqual(len(ROWS(content)), 2)
+        self.assertLess(content.index("人工备注：保留"), content.index("<table>"))
+        self.assertLess(content.index("</table>"), content.index("## 媒体验收"))
+        self.assertNotIn("\n\n", content[content.index("<table>"):content.index("</table>")])
+
+    def test_blank_lines_and_notes_inside_the_table_frame_do_not_break_it(self):
+        first = self.entry()
+        second = dict(self.entry(), record_id="22345678-1234-1234-1234-123456789abc", generation_number="2")
+        with film.MarkdownLedger(self.path) as ledger:
+            ledger.save(first)
+            ledger.save(second)
+        text = self.path.read_bytes().decode("utf-8").replace("\r\n", "\n")
+        edited = text.replace("<tbody>\n<!--", "<tbody>\n\n备注：写在表格里面。\n<!--", 1)
+        edited = re.sub(r"(:END -->\n)(?=</tbody>)", r"\1\n\1备注：最后一行后面的一句。\n", edited, count=1)
+        self.assertNotEqual(edited, text)
+        self.path.write_bytes(edited.encode("utf-8"))
+        with film.MarkdownLedger(self.path) as ledger:
+            self.assertEqual(len(ledger.entries), 2)
+            ledger.save(dict(self.entry(), record_id="33345678-1234-1234-1234-123456789abc", generation_number="3"))
+        content = self.path.read_bytes().decode("utf-8")
+        self.assertNotIn("\r\n", content)  # a file written with LF stays LF
+        for tag in ("<table>", "</table>", "<tbody>", "</tbody>", "<thead>"):
+            self.assertEqual(content.count(tag), 1, tag)
+        self.assertEqual(len(ROWS(content)), 3)
+        table = content[content.index("<table>"):content.index("</table>")]
+        self.assertNotIn("\n\n", table)  # one HTML block; a blank line would expose the rows as Markdown
+        self.assertEqual(content.count("备注：写在表格里面。"), 1)
+        self.assertEqual(content.count("备注：最后一行后面的一句。"), 1)
+        self.assertLess(content.index("备注：写在表格里面。"), content.index("<table>"))
+        self.assertGreater(content.index("备注：最后一行后面的一句。"), content.index("</table>"))
+
+    def test_a_table_of_the_users_own_above_the_records_is_left_alone(self):
+        first, second = self.entry(), self.entry()
+        second["record_id"] = "22345678-1234-1234-1234-123456789abc"
+        self.path.write_bytes(("# Shot\n\n## 自查\n\n<table>\n<tr><td>自查项</td></tr>\n</table>\n\n## 生成记录\n\n"
+                               + legacy_record(first) + "\n" + legacy_record(second)).encode("utf-8"))
+        with film.MarkdownLedger(self.path) as ledger:
+            self.assertEqual(len(ledger.entries), 2)
+            ledger.save(second)
+        content = self.path.read_bytes().decode("utf-8")
+        self.assertIn("<table>\n<tr><td>自查项</td></tr>\n</table>\n\n## 生成记录\n\n<table>", content)
+        self.assertEqual(content.count("<table>"), 2)
+        self.assertEqual(len(ROWS(content[content.index("## 生成记录"):])), 2)
+
+    def test_notes_next_to_the_placeholder_table_keep_their_place(self):
+        self.path.write_bytes(("## 生成记录\n\n人工备注：先出一版看构图。\n\n" + RECORD_SKELETON).encode("utf-8"))
+        with film.MarkdownLedger(self.path) as ledger:
+            ledger.save(self.entry())
+        content = self.path.read_bytes().decode("utf-8")
+        self.assertNotIn("尚无生成记录", content)  # the empty table gives way to the real rows
+        self.assertNotIn("| 时间 | 请求 | 响应 | 状态 |", content)
+        self.assertLess(content.index("人工备注：先出一版看构图。"), content.index("<table>"))
+        self.assertEqual(len(ROWS(content)), 1)
 
     def test_task_exit_codes_report_failures_and_pending_states(self):
         self.assertEqual(film.task_exit_code("completed"), 0)
@@ -611,7 +840,7 @@ class RequestPlanTests(PathAssertions, unittest.TestCase):
         self.assertEqual(plan["route"], "gen")
         argv = plan["argv"]
         self.assertEqual(argv[:5], ["+gen", "--model", "m", "--modality", "video"])
-        self.assertEqual(argv[argv.index("--input") + 1], "reference_image:@" + str(self.image).replace("\\", "/"))
+        self.assertEqual(argv[argv.index("--input") + 1], "reference_image:@" + str(self.image.resolve()).replace("\\", "/"))
         self.assertEqual(argv.count("--input"), 3)
         self.assertEqual(json.loads(argv[argv.index("--extra-body") + 1]), {"duration": 5, "ratio": "16:9", "watermark": False, "generate_audio": True})
         self.assertLess(argv.index("--extra-body"), argv.index("--dry-run"))
@@ -652,7 +881,7 @@ class RequestPlanTests(PathAssertions, unittest.TestCase):
         self.assertEqual(film.plan_request(hosted, "video", self.project)["route"], "api")
         single = {"model": "m", "content": [self.text(), self.media("image_url", "@reference/characters/C01.png", None)]}
         argv = film.plan_request(single, "video", self.project)["argv"]
-        self.assertEqual(argv[argv.index("--input") + 1], "@" + str(self.image).replace("\\", "/"))
+        self.assertEqual(argv[argv.index("--input") + 1], "@" + str(self.image.resolve()).replace("\\", "/"))
 
     def test_data_urls_stay_legal_on_the_api_route_until_too_long(self):
         body = {"model": "m", "content": [self.text(), self.media("image_url", "data:image/png;base64,AAAA", "first_frame")]}
@@ -671,7 +900,7 @@ class RequestPlanTests(PathAssertions, unittest.TestCase):
         self.assertEqual(argv[:5], ["+gen", "--model", "m", "--modality", "image"])
         self.assertIn("--inline-local", argv)
         inputs = [argv[index + 1] for index, item in enumerate(argv) if item == "--input"]
-        self.assertEqual(inputs[0], "@" + str(self.image).replace("\\", "/"))
+        self.assertEqual(inputs[0], "@" + str(self.image.resolve()).replace("\\", "/"))
         self.assertEqual(inputs[1], "https://example.invalid/style.png")
         for flag, value in (("--size", "1.5K"), ("--output-format", "png"), ("--watermark=false", None)):
             self.assertIn(flag, argv)
@@ -696,7 +925,20 @@ class RequestPlanTests(PathAssertions, unittest.TestCase):
         self.assertEqual(kind, "local")
         self.assertSamePaths(path, self.image)
         self.assertEqual(classify(str(self.image))[0], "local")
-        self.assertEqual(classify("file:///" + str(self.image).replace("\\", "/"))[0], "local")
+        self.assertEqual(classify("file:///" + str(self.image.resolve()).replace("\\", "/"))[0], "local")
+        outside = Path(self.temp.name) / "outside.png"
+        outside.write_bytes(b"outside")
+        for value in (str(outside), "@../outside.png", outside.as_uri()):
+            with self.subTest(value=value), self.assertRaisesRegex(film.NotSubmitted, "outside the project"):
+                classify(value)
+        symlink = self.project / "reference" / "characters" / "outside.png"
+        try:
+            symlink.symlink_to(outside)
+        except OSError:
+            pass  # symlink creation may be disabled on Windows; regular traversal and absolute paths are still covered
+        else:
+            with self.assertRaisesRegex(film.NotSubmitted, "outside the project"):
+                classify("@reference/characters/outside.png")
         with self.assertRaises(film.NotSubmitted):
             classify("")
         with self.assertRaises(film.NotSubmitted):
@@ -779,7 +1021,7 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
             number = lambda entry: int(entry["generation_number"]) if str(entry.get("generation_number")).isdigit() else 0  # noqa: E731
             return sorted((item["entry"] for item in ledger.entries.values()), key=number)
 
-    def shot(self, body, name="EP001-S001-001.md"):
+    def shot(self, body, name="EP001-S001-001.md", legacy=False):
         # Real preflight fixtures keep transport tests representative of a reviewed project.
         (self.project / "assets" / "character.md").write_text("## C01 林云舟\n", encoding="utf-8")
         script = self.project / "screenplay" / "episode-001.md"
@@ -787,15 +1029,17 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         script.write_text("## EP001-S001 外景·街口·清晨\n", encoding="utf-8")
         extra = ("- 剧本：`screenplay/episode-001.md` / EP001-S001\n"
                  "- 资产：`assets/character.md` / [C01]\n"
+                 + ("" if legacy else binding_tables(body)) +
                  "## 汇合门\n\n| 检查项 | 结论 |\n|---|---|\n"
                  "| 参考图 | 通过 |\n| 角色音色 | 通过 |\n| 提示词与请求 JSON | 通过 |\n| 接力 | 不适用 |\n\n")
-        path = write_request(self.project / "storyboard" / name, body, extra=extra)
+        path = write_request(self.project / "storyboard" / name, body, extra=extra,
+                             prompt_heading="## 对应的全部提示词内容" if legacy else "## 视频提示词")
         prompt = next(item["text"] for item in body["content"] if item.get("type") == "text")
         path.write_text(path.read_text(encoding="utf-8").replace("当前提示词。", "[SEEDANCE]提示词：" + prompt), encoding="utf-8")
         return path
 
-    def image_md(self, body, name="C01.md"):
-        return write_request(self.project / "reference" / "characters" / name, body)
+    def image_md(self, body, name="C01.md", extra=""):
+        return write_request(self.project / "reference" / "characters" / name, body, prompt_heading="## 提示词", extra=extra)
 
     def test_storyboard_video_lands_in_project_video_and_relay(self):
         body = {"model": "m", "content": [{"type": "text", "text": "镜头"}], "watermark": False, "return_last_frame": True}
@@ -918,6 +1162,175 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual(self.records(markdown)[0]["status"], "failed")
 
+    IMAGE_BODY = {"model": "m", "prompt": "定妆图 | 细节", "size": "1.5K", "output_format": "png", "watermark": False}
+    IMAGE_RESULT = {"data": [{"url": "https://example.invalid/c01.png"}]}
+
+    def asset_file(self, entry="- 媒体状态：描述已定，参考图待制作与验收。\n- 生成记录：\n\n" + RECORD_SKELETON, key="C01"):
+        """assets/character.md with an unrelated entry first and the image's own entry after it."""
+        path = self.project / "assets" / "character.md"
+        path.write_text("# 资产库\n\n## C00 群演\n\n- 用途：Seedream 群演\n\n- 媒体状态：不需要参考图\n\n"
+                        f"## {key} 林云舟\n\n- 用途：Seedream 角色三视图\n- [SEEDREAM]提示词：三视图……\n" + entry, encoding="utf-8")
+        return path
+
+    def test_image_records_are_copied_into_their_asset_entry(self):
+        assets = self.asset_file()
+        markdown = self.image_md(self.IMAGE_BODY, extra=ASSET_SOURCES)
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        before, own = assets.read_text(encoding="utf-8").split("## C01 林云舟")
+        self.assertNotIn("<table>", before)  # the other entry is left alone
+        self.assertNotIn("尚无生成记录", own)
+        self.assertLess(own.index("- 媒体状态："), own.index("- 生成记录："))
+        self.assertLess(own.index("- 生成记录："), own.index(film.ASSET_RECORDS_START))
+        self.assertEqual(len(ROWS(own)), 1)
+        self.assertIn("completed<br>", own)
+        self.assertIn('"prompt": "定妆图 | 细节",', own)  # the request as JSON, pipe and all
+        self.assertNotIn("ARKCLI_DATA", own)  # machine data stays with the image Markdown
+        self.assertNotIn("ARKCLI_GENERATION", own)
+        self.assertFalse((self.project / "assets" / "props.md").exists())  # the costume is not what was generated
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm", "--regenerate"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(len(ROWS(assets.read_text(encoding="utf-8").split("## C01 林云舟")[1])), 2)  # one more run, one more row
+        # A copy that went missing is rebuilt from the image Markdown by the next run.
+        text = assets.read_text(encoding="utf-8")
+        assets.write_text(re.sub(re.escape(film.ASSET_RECORDS_START) + ".*?" + re.escape(film.ASSET_RECORDS_END), "", text, flags=re.S), encoding="utf-8")
+        self.assertEqual(len(ROWS(assets.read_text(encoding="utf-8"))), 0)
+        code, _, errors = self.run_main(["--record-md", str(markdown), "--resume-record", self.records(markdown)[1]["record_id"], "--confirm"])
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(len(ROWS(assets.read_text(encoding="utf-8"))), 2)
+
+    def test_adjacent_markdown_table_after_the_empty_records_table_is_preserved(self):
+        entry = ("- 媒体状态：描述已定，参考图待制作。\n- 生成记录：\n\n" + RECORD_SKELETON
+                 + "| 名称 | 状态 |\n|---|---|\n| 道具 | 完好 |\n")
+        assets = self.asset_file(entry=entry)
+        markdown = self.image_md(self.IMAGE_BODY, extra=ASSET_SOURCES)
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        text = assets.read_text(encoding="utf-8").split("## C01 林云舟")[1]
+        self.assertIn("| 名称 | 状态 |\n|---|---|\n| 道具 | 完好 |", text)
+        self.assertEqual(len(ROWS(text)), 1)
+
+    def test_the_copied_table_keeps_the_line_endings_of_the_asset_file(self):
+        assets = self.asset_file()
+        assets.write_bytes(assets.read_bytes().replace(b"\r\n", b"\n").replace(b"\n", b"\r\n"))
+        markdown = self.image_md(self.IMAGE_BODY, extra=ASSET_SOURCES)
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        raw = assets.read_bytes()
+        self.assertEqual(raw.count(b"\n"), raw.count(b"\r\n"))  # the asset file keeps its own line endings
+        self.assertIn(film.ASSET_RECORDS_START.encode("utf-8") + b"\r\n<table>\r\n<thead>", raw)
+        self.assertEqual(len(ROWS(raw.decode("utf-8"))), 1)
+
+    def test_variant_images_report_to_the_asset_they_belong_to(self):
+        assets = self.asset_file(entry="")  # an entry written before the record table existed
+        costume = self.project / "assets" / "props.md"
+        costume.write_text("## P010 校服\n\n- 用途：服装\n", encoding="utf-8")
+        markdown = self.image_md(self.IMAGE_BODY, name="C01-表情.md", extra=ASSET_SOURCES)
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        text = assets.read_text(encoding="utf-8")
+        self.assertIn("- 生成记录：\n\n" + film.ASSET_RECORDS_START, text.split("## C01 林云舟")[1])
+        self.assertNotIn("<table>", text.split("## C01 林云舟")[0])
+        self.assertNotIn("<table>", costume.read_text(encoding="utf-8"))
+
+    def test_records_from_separate_variant_markdowns_are_merged_into_the_asset_copy(self):
+        assets = self.asset_file()
+        base = self.image_md(self.IMAGE_BODY, name="C01.md", extra=ASSET_SOURCES)
+        variant = self.image_md(self.IMAGE_BODY, name="C01-表情.md", extra=ASSET_SOURCES)
+        for markdown in (base, variant):
+            code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+            self.assertEqual(code, 0, errors)
+        records = self.records(base) + self.records(variant)
+        asset_text = assets.read_text(encoding="utf-8")
+        self.assertEqual(len(ROWS(asset_text.split("## C01 林云舟")[1])), 2)
+        for record in records:
+            self.assertIn(record["record_id"], asset_text)
+
+    def test_costume_reference_does_not_make_character_records_belong_to_costume(self):
+        character = self.asset_file()
+        costume = self.project / "assets" / "props.md"
+        costume.write_text("## P010 校服\n\n- 用途：服装\n- 生成记录：\n\n" + RECORD_SKELETON, encoding="utf-8")
+        base = self.image_md(self.IMAGE_BODY, name="C01.md", extra=ASSET_SOURCES)
+        outfit = self.image_md(self.IMAGE_BODY, name="P010.md", extra=ASSET_SOURCES)
+        for markdown in (base, outfit):
+            code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+            self.assertEqual(code, 0, errors)
+        character_text = character.read_text(encoding="utf-8")
+        costume_text = costume.read_text(encoding="utf-8")
+        self.assertEqual(len(ROWS(character_text.split("## C01 林云舟")[1])), 1)
+        self.assertEqual(len(ROWS(costume_text.split("## P010 校服")[1])), 1)
+        self.assertNotIn(self.records(base)[0]["record_id"], costume_text)
+        self.assertNotIn(self.records(outfit)[0]["record_id"], character_text)
+
+    def test_corrupt_owned_variant_keeps_existing_asset_copy(self):
+        assets = self.asset_file()
+        base = self.image_md(self.IMAGE_BODY, name="C01.md", extra=ASSET_SOURCES)
+        code, _, errors = self.run_main([str(base), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        before = assets.read_bytes()
+        variant = self.image_md(self.IMAGE_BODY, name="C01-表情.md", extra=ASSET_SOURCES)
+        # A malformed sibling ledger must fail closed without replacing the prior complete copy.
+        variant.write_text(variant.read_text("utf-8") + "\n<!-- ARKCLI_GENERATION:broken:START -->\n", encoding="utf-8")
+        current = self.image_md(self.IMAGE_BODY, name="C01-正面.md", extra=ASSET_SOURCES)
+        code, _, warnings = self.run_main([str(current), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, warnings)
+        self.assertIn("kept the asset copy unchanged", warnings)
+        self.assertEqual(assets.read_bytes(), before)
+
+    def test_a_failed_copy_into_the_asset_file_is_only_a_warning(self):
+        markdown = self.image_md(self.IMAGE_BODY, extra=ASSET_SOURCES)
+        path = self.asset_file(key="C09")  # does not hold the image's entry
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        self.assertIn("WARNING: generation records were not copied into the asset Markdown: asset entry C01 was not found", errors)
+        path.unlink()
+        path.mkdir()  # cannot be read as a file
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm", "--regenerate"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        self.assertIn("WARNING: generation records were not copied into the asset Markdown", errors)
+        self.assertEqual([item["status"] for item in self.records(markdown)], ["completed", "completed"])  # both runs are still on record
+
+    def test_asset_sources_outside_the_project_are_never_written(self):
+        outside = Path(self.temp.name) / "escape.md"
+        outside.write_text("## C01 林云舟\n", encoding="utf-8")
+        markdown = self.image_md(self.IMAGE_BODY, extra="- 资产来源：`../escape.md` / [C01]\n\n")
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        self.assertIn("outside the project", errors)
+        self.assertEqual(outside.read_text(encoding="utf-8"), "## C01 林云舟\n")
+
+    def test_unmatched_image_stem_is_not_assigned_to_first_declared_asset(self):
+        character = self.asset_file()
+        props = self.project / "assets" / "props.md"
+        props.write_text("## P010 校服\n\n- 用途：服装\n", encoding="utf-8")
+        markdown = self.image_md(
+            self.IMAGE_BODY, name="unmatched-view.md",
+            extra="- 资产来源：`assets/character.md` / [C01]；服装：`assets/props.md` / [P010]\n\n")
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        self.assertNotIn(film.ASSET_RECORDS_START, character.read_text(encoding="utf-8"))
+        self.assertNotIn(film.ASSET_RECORDS_START, props.read_text(encoding="utf-8"))
+
+    def test_images_that_are_not_an_asset_have_nothing_to_copy(self):
+        markdown = self.image_md(self.IMAGE_BODY)
+        code, _, errors = self.run_main([str(markdown), "--kind", "image", "--confirm"], [self.IMAGE_RESULT])
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(list((self.project / "assets").iterdir()), [])
+
+    def test_video_records_stay_in_the_storyboard_as_rows(self):
+        shot = self.shot({"model": "m", "content": [{"type": "text", "text": "镜头"}], "watermark": False})
+        assets = self.project / "assets" / "character.md"
+        before = assets.read_bytes()
+        code, _, errors = self.run_main([str(shot), "--kind", "video", "--confirm"], [
+            {"id": "cgt-1"}, {"status": "succeeded", "video_url": "https://example.invalid/v.mp4"}])
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(assets.read_bytes(), before)
+        content = shot.read_text(encoding="utf-8")
+        self.assertIn(RECORD_HEADER, content)
+        self.assertEqual(len(ROWS(content)), 1)  # submitting, submitted and polled states share one row
+        self.assertIn("cgt-1", content)
+        self.assertNotIn("| 时间 | 请求 | 响应 | 状态 |", content)
+
     def test_regeneration_backs_up_the_previous_image_under_back(self):
         body = {"model": "m", "prompt": "定妆图", "size": "1.5K", "output_format": "png", "watermark": False}
         markdown = self.image_md(body)
@@ -1035,6 +1448,35 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
             code, _, errors = self.run_main([str(shot), "--kind", "video", "--confirm"])
         self.assertEqual(code, 1)
         self.assertIn("asset_source", errors)
+        self.assertEqual(self.calls, [])
+        self.assertEqual(shot.read_bytes(), before)
+
+    def reviewed_image(self):
+        image = self.project / "reference" / "characters" / "C01.png"
+        image.parent.mkdir(parents=True)
+        image.write_bytes(b"png-bytes")
+        image.with_suffix(".md").write_text(
+            "- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：已验收\n", encoding="utf-8")
+        return {"model": "m", "content": [
+            {"type": "text", "text": "林云舟站在街口。"},
+            {"type": "image_url", "image_url": {"url": "@reference/characters/C01.png"}, "role": "reference_image"},
+        ], "watermark": False}
+
+    def test_legacy_shot_format_still_passes_the_submission_preflight(self):
+        shot = self.shot(self.reviewed_image(), legacy=True)
+        code, _, errors = self.run_main([str(shot), "--kind", "video", "--confirm"], [
+            {"task_id": "cgt-legacy", "status": "queued"}, {"status": "succeeded", "video_url": "https://example.invalid/v.mp4"}])
+        self.assertEqual(code, 0, errors)
+        self.assertEqual(self.calls[0][0], "+gen")
+
+    def test_new_format_shot_without_binding_table_is_blocked(self):
+        shot = self.shot(self.reviewed_image())
+        row = "| 图片1 | C01 | 参考素材 | `@reference/characters/C01.png` | reference_image | 外观基准 |\n"
+        shot.write_text(shot.read_text(encoding="utf-8").replace(row, ""), encoding="utf-8")
+        before = shot.read_bytes()
+        code, _, errors = self.run_main([str(shot), "--kind", "video", "--confirm"])
+        self.assertEqual(code, 1)
+        self.assertIn("binding_missing", errors)
         self.assertEqual(self.calls, [])
         self.assertEqual(shot.read_bytes(), before)
 

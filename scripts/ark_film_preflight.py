@@ -13,6 +13,11 @@ ASSET_HEADING = re.compile(rf"^#{{1,6}}\s+({ID})(?=\s|$)", re.M)
 SOURCE = re.compile(r"`([^`\n]+\.md)`\s*/\s*\[([^\]\n]+)\]")
 PLACEHOLDER = re.compile(r"\[(?:当期|与上方|完整|待填|待回填)|<当期|<官方|\（待填|\(待填")
 FENCES = re.compile(r"^[ \t]*```[^\n]*\n.*?^[ \t]*```[^\n]*$", re.M | re.S)
+LEDGER_HEADING = re.compile(r"^#{1,6}[ \t]+(?:Ark[ \t]+)?(?:生成记录|Generation Records)[ \t]*\r?$", re.M | re.I)  # current name first, the legacy one is still read
+PROMPT_HEADINGS = ("视频提示词", "对应的全部提示词内容")  # current name first; the legacy one is still read
+MEDIA_WORDS = {"image_url": "图片", "video_url": "视频", "audio_url": "音频"}
+MEDIA_ROLES = ("first_frame", "last_frame", "reference_image", "reference_video", "reference_audio")
+NOT_APPLICABLE = {"不适用", "无"}
 
 
 def load_sibling(name):
@@ -32,7 +37,7 @@ def read_markdown(path):
 
 def prose(text):
     # Historical requests/responses are not current asset references or review decisions.
-    text = re.split(r"^#{1,6}\s+(?:Ark 生成记录|Ark Generation Records)\s*$", text, maxsplit=1, flags=re.M | re.I)[0]
+    text = LEDGER_HEADING.split(text, maxsplit=1)[0]
     return FENCES.sub("", text)
 
 
@@ -43,6 +48,20 @@ def section(text, title):
 
 def cells(line):
     return [part.strip().strip("`") for part in re.split(r"(?<!\\)\|", line.strip().strip("|"))]
+
+
+def table(text):
+    # Data rows of a Markdown table; the header row and alignment rows are dropped.
+    rows = [cells(line) for line in text.splitlines() if line.startswith("|")]
+    return [row for row in rows if not all(re.fullmatch(r":?-+:?", cell or " ") for cell in row)][1:]
+
+
+def binding_rows(text, title):
+    # (data rows, declared_empty): rows saying 不适用/无 are dropped; declared_empty means the table
+    # exists and claims that there is nothing to bind.
+    rows = table(section(text, title))
+    return ([row for row in rows if row[0] not in NOT_APPLICABLE],
+            bool(rows) and all(row[0] in NOT_APPLICABLE for row in rows))
 
 
 def local_path(value, root):
@@ -236,6 +255,62 @@ class Checker:
         if not any(video.is_file() and video.stat().st_size for video in videos):
             self.add("relay_video", path, f"Missing saved previous video {previous}")
 
+    def check_binding(self, path, text, refs, roles, new_format):
+        # The 资产绑定 table is what the prompt's 图片N/音频N references are written from.
+        rows, declared_empty = binding_rows(text, "资产绑定")
+        counts, expected = {}, []
+        for (item_type, _, url), role in zip(refs, roles):
+            counts[item_type] = counts.get(item_type, 0) + 1
+            expected.append((MEDIA_WORDS[item_type] + str(counts[item_type]), url.strip().lstrip("@"), role))
+        if not rows:
+            if expected and declared_empty:
+                self.add("binding_mismatch", path, "## 资产绑定 says 不适用 but the request contains media")
+            elif expected and new_format:
+                self.add("binding_missing", path, "Add a ## 资产绑定 table with one row per media item in the request")
+            return
+        actual = [(row[0], row[3].lstrip("@"), row[4] if row[4] in MEDIA_ROLES else "")
+                  if len(row) >= 5 else (row[0], "", "") for row in rows]
+        if expected == actual:
+            return
+        if sorted(expected) == sorted(actual):
+            self.add("binding_order", path, "## 资产绑定 row order must match the request content order")
+        else:
+            missing = [item for item in expected if item not in actual]
+            extra = [item for item in actual if item not in expected]
+            self.add("binding_mismatch", path, f"## 资产绑定 differs from the request media (number, path, role): "
+                       f"missing {missing}, unexpected {extra}")
+
+    def check_voice_table(self, path, text, audio_items, new_format):
+        # audio_items: (音频 number, url as written, local file or None) in content order.
+        expected = {number: (url, value) for number, url, value in audio_items}
+        rows, declared_empty = binding_rows(text, "音色绑定")
+        if not rows:
+            if expected and declared_empty:
+                self.add("voice_table", path, "## 音色绑定 says 不适用 but the request contains reference audio")
+            elif expected and new_format:
+                self.add("voice_table_missing", path, "Add a ## 音色绑定 table with one row per reference audio")
+            return
+        if not expected:
+            self.add("voice_table", path, "## 音色绑定 lists audio that the request does not contain")
+            return
+        self.load_tones()
+        seen = set()
+        for row in rows:
+            number = re.fullmatch(r"音频\s*(\d+)", row[0])
+            if not number or int(number[1]) not in expected:
+                self.add("voice_table", path, f"## 音色绑定 row '{row[0]}' has no matching reference audio")
+                continue
+            index = int(number[1])
+            url, value = expected[index]
+            ledger = self.tones.get(value.resolve(), []) if value else []
+            if index in seen or len(row) < 4 or row[2].lstrip("@") != url.strip().lstrip("@"):
+                self.add("voice_table", path, f"## 音色绑定 row 音频{index} is duplicated, incomplete or names another sample")
+            elif len(ledger) == 1 and (row[1], row[3]) != (ledger[0][0], ledger[0][2]):
+                self.add("voice_table", path, f"## 音色绑定 row 音频{index} must copy the character and voice_spec of tones.md")
+            seen.add(index)
+        if seen != set(expected):
+            self.add("voice_table", path, "Every reference audio needs its own ## 音色绑定 row")
+
     def check_shot(self, path):
         path = Path(path).resolve()
         text = self.read(path)
@@ -245,7 +320,7 @@ class Checker:
         self.check_sources(path, text)
         self.check_gate(path, text)
         try:
-            current = re.split(r"^##\s+Ark 生成记录\s*$", text, maxsplit=1, flags=re.M)[0]
+            current = LEDGER_HEADING.split(text, maxsplit=1)[0]
             request_section = re.search(r"^##\s+请求 JSON\s*\n(.*?)(?=^##\s|\Z)", current, re.M | re.S)
             blocks = self.film.JSON_BLOCK_RE.findall(request_section[1]) if request_section else []
             if len(blocks) != 1:
@@ -264,7 +339,14 @@ class Checker:
             prompt = texts[0]
             if PLACEHOLDER.search(json.dumps(body, ensure_ascii=False)) or not body["model"].strip():
                 self.add("request_placeholder", path, "Replace request placeholders")
-            written = re.search(r"^\[SEEDANCE\]提示词[：:]\s*(.*)", section(text, "对应的全部提示词内容"), re.M | re.S)
+            prompt_section = section(text, PROMPT_HEADINGS[0])
+            new_format = bool(prompt_section)
+            legacy_prompt = re.search(r"^##\s+" + PROMPT_HEADINGS[1] + r"(?=[\s]|$)", prose(text), re.M)
+            if not new_format and legacy_prompt:
+                prompt_section = section(text, PROMPT_HEADINGS[1])
+            elif legacy_prompt and re.search(r"^\[SEEDANCE\]提示词[：:]", section(text, PROMPT_HEADINGS[1]), re.M):
+                self.add("prompt_duplicate", path, "Keep one prompt section: remove the legacy ## 对应的全部提示词内容")
+            written = re.search(r"^\[SEEDANCE\]提示词[：:]\s*(.*)", prompt_section, re.M | re.S)
             if written is None or written[1].strip() != prompt:
                 self.add("prompt_mismatch", path, "Seedance prompt and request text differ")
             if body.get("watermark") is not False:
@@ -276,7 +358,7 @@ class Checker:
             implicit_first = len(refs) == 1 and refs[0][:2] == ("image_url", None)
             local_images, local_audio, local_relays = [], [], []
             media_counts = {"image_url": 0, "video_url": 0, "audio_url": 0}
-            audio_bindings = []
+            audio_bindings, audio_items = [], []
             for item_type, role, url in refs:
                 media_counts[item_type] += 1
                 allowed = {"image_url": {"first_frame", "last_frame", "reference_image"},
@@ -285,6 +367,8 @@ class Checker:
                     self.add("media_role", path, f"Invalid {item_type} role {role}")
                 roles.append(role or ("first_frame" if implicit_first else ""))
                 kind, value = self.film.classify_media_ref(url, self.root)
+                if item_type == "audio_url":
+                    audio_items.append((media_counts[item_type], url, value if kind == "local" else None))
                 if kind != "local":
                     self.add("remote_review", path, f"{item_type} requires manual provenance/review verification", "warning")
                     continue
@@ -311,6 +395,8 @@ class Checker:
             for character, number in audio_bindings:
                 if not re.search(re.escape(character) + r"[^。！？\n]{0,100}音频\s*" + str(number) + r"(?!\d)", prompt):
                     self.add("audio_index_binding", path, f"Bind {character} explicitly to 音频{number}")
+            self.check_binding(path, text, refs, roles, new_format)
+            self.check_voice_table(path, text, audio_items, new_format)
             gate = section(text, "汇合门")
             for label, used in ((r"参考图", local_images), (r"样音|音色|音频参考", local_audio), (r"接力帧|接力", local_relays)):
                 if used:

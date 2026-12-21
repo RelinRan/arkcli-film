@@ -25,7 +25,7 @@
 
 **原则：一致性 > 美观；可剪辑 > 复杂构图；中性可复用 > 戏剧化一次性。**
 
-角色参考图与角色音色、分镜并行制作，都只依赖定稿剧本与 assets/；分镜按约定路径 `@reference/characters/<角色ID>.png` 引用，所以文件名一旦定下就不随版本变化。每张图配一份同基名的图片提示词 Markdown（`reference/characters/C01.md` ↔ `C01.png`）：`## 提示词` 下是当前 `[SEEDREAM]提示词`，`## 请求 JSON` 下是请求体，`## 验收` 记验收结论，`## Ark 生成记录` 由执行器写入；骨架见 [templates/reference-image.md](templates/reference-image.md)。下文各模板的提示词正文放进 `## 提示词`，并按本 skill 约定以 `[SEEDREAM]提示词：` 开头。
+角色参考图与角色音色、分镜并行制作，都只依赖定稿剧本与 assets/；分镜按约定路径 `@reference/characters/<角色ID>.png` 引用，所以文件名一旦定下就不随版本变化。每张图配一份同基名的图片提示词 Markdown（`reference/characters/C01.md` ↔ `C01.png`）：`## 提示词` 下是当前 `[SEEDREAM]提示词`，`## 请求 JSON` 下是请求体，`## 验收` 记验收结论，`## 生成记录` 由执行器写入（每次生成一行，并抄回 assets 条目的“生成记录”表）；骨架见 [templates/reference-image.md](templates/reference-image.md)。下文各模板的提示词正文放进 `## 提示词`，并按本 skill 约定以 `[SEEDREAM]提示词：` 开头。
 
 ---
 

@@ -8,6 +8,7 @@ Modes (all need the request Markdown, a .md holding a ```json request block):
 """
 import argparse
 import base64
+import contextlib
 import hashlib
 import html
 import importlib.util
@@ -50,7 +51,29 @@ GEN_INPUT_EXTENSIONS = {
     "audio_url": ("mp3", "wav"),
 }
 CLI_TIMEOUT_SECONDS = 900  # a hung arkcli must not block the caller forever
-EMPTY_LEDGER_PLACEHOLDERS = ("尚无生成记录。", "尚无生成记录", "No generation records yet.")
+# Records section of an image/video Markdown. Projects made earlier named it "## Ark 生成记录"; both are read,
+# and the executor writes the current name.
+LEDGER_HEADING = "## 生成记录"
+LEDGER_HEADING_RE = re.compile(r"(?im)^##[ \t]+(?:Ark[ \t]+)?(?:生成记录|Generation Records)[ \t]*\r?$")
+RECORD_COLUMNS = ("时间", "请求", "响应", "状态")
+# What an empty records section shows until the first generation.
+PLACEHOLDER_WORDS = ("尚无生成记录。", "尚无生成记录", "No generation records yet.")
+# Lines the executor puts around the rows of the records table, and how many lines around the rows are looked at
+# when that frame is found. A person's own table never carries the executor's header, so it is never taken for it.
+FRAME_HEADER = "<thead><tr>" + "".join("<th>" + name + "</th>" for name in RECORD_COLUMNS) + "</tr></thead>"
+FRAME_TAGS = ("<table>", "<thead>", "</thead>", "<tbody>", "</tbody>", "</table>", "<tr><th>")
+FRAME_SCAN = 200
+HEADING_LINE = re.compile(r"#{1,6}\s")
+# What the 状态 cell shows as JSON. The complete record (route, CLI arguments, uploaded files, paths) travels in
+# the row's machine-data comment, which recovery and duplicate protection read.
+VISIBLE_STATE = ("record_id", "request_sha256", "task_id", "status", "updated_at", "error", "saved_files")
+ASSET_RECORDS_START = "<!-- ARKCLI_ASSET_RECORDS:START -->"
+ASSET_RECORDS_END = "<!-- ARKCLI_ASSET_RECORDS:END -->"
+ASSET_SOURCE = re.compile(r"`([^`\n]+\.md)`\s*/\s*\[([^\]\n]+)\]")  # `assets/character.md` / [C01]
+ASSET_RECORD_SKELETON = re.compile(
+    r"(?m)^\|[ \t]*时间[ \t]*\|[ \t]*请求[ \t]*\|[ \t]*响应[ \t]*\|[ \t]*状态[ \t]*\|[ \t]*\r?\n"
+    r"[ \t]*\|[ \t]*:?-{3,}:?[ \t]*\|[ \t]*:?-{3,}:?[ \t]*\|[ \t]*:?-{3,}:?[ \t]*\|[ \t]*:?-{3,}:?[ \t]*\|[ \t]*\r?\n"
+    r"[ \t]*\|[ \t]*—[ \t]*\|[ \t]*尚无生成记录[ \t]*\|[ \t]*—[ \t]*\|[ \t]*—[ \t]*\|[ \t]*(?:\r?\n|\Z)")
 
 
 class NotSubmitted(RuntimeError):
@@ -166,16 +189,93 @@ def now():
     return datetime.now(timezone.utc).isoformat()
 
 
-def atomic_write(path, content, expected_bytes=None):
+def process_is_alive(pid):
+    """Whether a process ID currently exists, using the platform API when available."""
+    if os.name == "nt":
+        import ctypes
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
+        kernel32.OpenProcess.restype = ctypes.c_void_p
+        kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
+        kernel32.CloseHandle.restype = ctypes.c_int
+        handle = kernel32.OpenProcess(0x1000, False, pid)
+        if handle:
+            kernel32.CloseHandle(handle)
+            return True
+        return ctypes.get_last_error() != 87
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except (PermissionError, OSError):
+        return True
+
+
+def remove_dead_path_lock(lock):
+    """Only reclaim a lock with a known dead owner, never a replacement lock."""
+    try:
+        with lock.open("rb") as stream:
+            if os.name == "nt":
+                import msvcrt
+                msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                # Serialize competing stale-lock removers on the old inode.
+                import fcntl
+                fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            pid = int(stream.read().split(None, 1)[0])
+            if pid <= 0 or process_is_alive(pid):
+                return False
+            if os.name != "nt":
+                if not os.path.samestat(os.fstat(stream.fileno()), lock.stat()):
+                    return False
+                lock.unlink()
+                return True
+        lock.unlink()
+        return True
+    except (ValueError, IndexError, OSError, OverflowError):
+        return False
+
+
+@contextlib.contextmanager
+def path_write_lock(path, *, wait_seconds=0):
+    """One cooperative lock per Markdown, including the original generation lock."""
+    path = Path(path)
+    lock = path.with_name(path.name + ".arkcli.lock")
+    deadline = time.monotonic() + wait_seconds
+    while True:
+        try:
+            fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
+            break
+        except FileExistsError as exc:
+            if remove_dead_path_lock(lock):
+                continue
+            if time.monotonic() >= deadline:
+                raise RuntimeError(f"Concurrent write in progress; left the file untouched: {path}") from exc
+            time.sleep(0.05)
+    try:
+        owner = f"{os.getpid()} {now()}".encode("utf-8")
+        if os.write(fd, owner) != len(owner):
+            raise OSError(f"Incomplete lock metadata: {lock}")
+        yield
+    finally:
+        os.close(fd)
+        lock.unlink(missing_ok=True)
+
+
+def atomic_write(path, content, expected_bytes=None, lock_held=False):
+    path = Path(path)
     temp = path.with_name(path.name + ".tmp-" + uuid.uuid4().hex)
     try:
         with temp.open("w", encoding="utf-8", newline="") as stream:
             stream.write(content)
             stream.flush()
             os.fsync(stream.fileno())
-        if expected_bytes is not None and path.read_bytes() != expected_bytes:
-            raise RuntimeError(f"Concurrent edit detected; left the Markdown untouched: {path}")
-        os.replace(str(temp), str(path))
+        # Keep the byte check and replacement in the same critical section.
+        with contextlib.nullcontext() if lock_held else path_write_lock(path):
+            if expected_bytes is not None and path.read_bytes() != expected_bytes:
+                raise RuntimeError(f"Concurrent edit detected; left the Markdown untouched: {path}")
+            os.replace(str(temp), str(path))
     finally:
         try:
             temp.unlink()
@@ -227,65 +327,139 @@ def note_backup(entry, backup):
         entry.setdefault("backups", []).append(str(backup))
 
 
+def uses_crlf(data):
+    """Whether most line endings of a file are CRLF. Such a file is written back with CRLF on every line."""
+    return data.count(b"\r\n") * 2 > data.count(b"\n")
+
+
+def record_notes(body):
+    """Remove only the template placeholder, preserving adjacent tables and notes verbatim."""
+    body = ASSET_RECORD_SKELETON.sub("", body, count=1)
+    return "\n".join(line for line in body.splitlines() if line.strip() not in PLACEHOLDER_WORDS).strip("\n")
+
+
+def local_time(value):
+    """A stored ISO timestamp as this machine's wall-clock time, or None when it cannot be read."""
+    try:
+        return datetime.fromisoformat(str(value)).astimezone().strftime("%Y-%m-%d %H:%M:%S")
+    except (TypeError, ValueError):
+        return None
+
+
+def json_details(label, value):
+    """JSON shown as JSON inside a table cell.
+
+    A Markdown pipe row cannot hold line breaks, so records are written as a real HTML table. The
+    JSON is folded behind its label so that every execution stays one compact row of the list.
+    """
+    if value is None:
+        return ""
+    # In element text only &, < and > need escaping; quotes stay literal so the raw file still reads as JSON.
+    shown = html.escape(json.dumps(value, ensure_ascii=False, indent=2), quote=False)
+    return "<details><summary>" + label + "</summary><pre>" + shown + "</pre></details>"
+
+
+def record_row(entry):
+    """One execution as one row: 时间 | 请求 | 响应 | 状态."""
+    created, updated = local_time(entry.get("created_at")), local_time(entry.get("updated_at"))
+    when = [created or html.escape(str(entry.get("created_at") or "时间未记录"), quote=False)]
+    number = str(entry.get("generation_number") or "")
+    when.append("第 " + number + " 次生成" if number.isdigit() else "早期记录")
+    if updated and updated != created:
+        when.append("更新 " + updated)
+    request, response = entry.get("request"), entry.get("response")
+    settled = entry.get("status") in TERMINAL_STATUSES + ("download_failed",)
+    state = [html.escape(str(entry.get("status") or "未知"), quote=False)]
+    if entry.get("error"):
+        error = str(entry["error"]).replace("\r\n", "\n").replace("\r", "\n")
+        state.append(html.escape(error, quote=False).replace("\n", "<br>"))
+    state.append(json_details("查看状态 JSON", {key: entry.get(key) for key in VISIBLE_STATE if entry.get(key) is not None}))
+    return ("<tr><td>" + "<br>".join(when) + "</td>"
+            "<td>" + (json_details("查看请求 JSON", request) or "无请求") + "</td>"
+            "<td>" + (json_details("查看响应 JSON", response) or ("无响应" if settled else "待生成")) + "</td>"
+            "<td>" + "<br>".join(state) + "</td></tr>")
+
+
+def record_table(rows):
+    """The horizontal records table: one header, one row per execution."""
+    head = "<thead><tr>" + "".join("<th>" + name + "</th>" for name in RECORD_COLUMNS) + "</tr></thead>"
+    return "<table>\n" + head + "\n<tbody>\n" + "\n".join(rows) + "\n</tbody>\n</table>"
+
+
+def asset_records_block(entries):
+    """Records of one image as copied into its asset entry; the machine data stays with the image Markdown."""
+    return ASSET_RECORDS_START + "\n" + record_table([record_row(entry) for entry in entries]) + "\n" + ASSET_RECORDS_END
+
+
+def frame_notes(fragment):
+    """Lines a person wrote into a stretch of the records table; the table's own frame does not count."""
+    return [line.strip() for line in fragment.splitlines() if line.strip() and not line.strip().startswith(FRAME_TAGS)]
+
+
+def opening_frame(head):
+    """(start, notes): where the table frame in front of the first record begins, and the lines a person wrote inside it.
+
+    `start == len(head)` when the records are not in such a frame; the older layout gave every record a table of its own.
+    Only the nearest <table> is considered and it has to carry the executor's own header, so a table of the user's
+    further up in the file is never taken for the frame. Line endings and blank lines do not matter.
+    """
+    lines = head.splitlines(keepends=True)
+    table = len(lines) - 1
+    while table >= 0 and lines[table].strip() != "<table>":
+        table -= 1
+    inside = [line.strip() for line in lines[table + 1:]] if table >= 0 else []
+    if len(inside) > FRAME_SCAN or FRAME_HEADER not in inside or "<tbody>" not in inside:
+        return len(head), []
+    return sum(len(line) for line in lines[:table]), [line for line in inside if line and not line.startswith(FRAME_TAGS)]
+
+
+def closing_frame(tail):
+    """(end, notes): where the table frame after the last record ends, and the lines a person wrote inside it."""
+    notes, closed, end = [], [], 0
+    for line in tail.splitlines(keepends=True)[:FRAME_SCAN]:
+        end += len(line)
+        stripped = line.strip()
+        if stripped == "</table>":
+            return (end, notes) if "</tbody>" in closed else (0, [])
+        if HEADING_LINE.match(stripped):
+            break  # the next section has begun; nothing in it belongs to the frame
+        closed.append(stripped)
+        if stripped and not stripped.startswith(FRAME_TAGS):
+            notes.append(stripped)
+    return 0, []
+
+
 class MarkdownLedger:
     def __init__(self, path):
         self.path = path
-        self.lock_path = path.with_name(path.name + ".arkcli.lock")
-        self.lock_fd = None
+        self._lock = None
         self.text = ""
+        self.raw = b""
+        self.crlf = False
         self.entries = {}
 
     def __enter__(self):
+        lock = path_write_lock(self.path)
+        lock.__enter__()
+        self._lock = lock
         try:
-            self.lock_fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-            os.write(self.lock_fd, (str(os.getpid()) + " " + now()).encode("utf-8"))
-        except FileExistsError:
-            self._remove_dead_lock()
-            try:
-                self.lock_fd = os.open(str(self.lock_path), os.O_CREAT | os.O_EXCL | os.O_WRONLY)
-                os.write(self.lock_fd, (str(os.getpid()) + " " + now()).encode("utf-8"))
-            except FileExistsError:
-                raise RuntimeError(f"Markdown is locked by another generation process: {self.lock_path}")
-        try:
-            self.text = self.path.read_bytes().decode("utf-8")
+            self._read()
             self._parse()
             self._migrate_legacy_state()
-        except Exception:
+        except BaseException:
             self.__exit__(None, None, None)
             raise
         return self
 
-    def _remove_dead_lock(self):
-        try:
-            fields = self.lock_path.read_text(encoding="utf-8").split()
-            pid = int(fields[0])
-        except (FileNotFoundError, ValueError, IndexError):
-            return
-        dead = False
-        if os.name == "nt":
-            import ctypes
-            kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
-            kernel32.OpenProcess.argtypes = [ctypes.c_ulong, ctypes.c_int, ctypes.c_ulong]
-            kernel32.OpenProcess.restype = ctypes.c_void_p
-            kernel32.CloseHandle.argtypes = [ctypes.c_void_p]
-            kernel32.CloseHandle.restype = ctypes.c_int
-            handle = kernel32.OpenProcess(0x1000, False, pid)
-            if handle:
-                kernel32.CloseHandle(handle)
-            else:
-                dead = ctypes.get_last_error() == 87
-        else:
-            try:
-                os.kill(pid, 0)
-            except ProcessLookupError:
-                dead = True
-            except (PermissionError, OSError):
-                dead = False
-        if dead:
-            try:
-                self.lock_path.unlink()
-            except FileNotFoundError:
-                pass
+    def _read(self):
+        """Load the file as it is on disk. `self.text` always uses LF; `self.crlf` is the line ending the file itself uses."""
+        self.raw = self.path.read_bytes()
+        self.text = self.raw.decode("utf-8").replace("\r\n", "\n")
+        self.crlf = uses_crlf(self.raw)
+
+    def _as_written(self, text):
+        """Text for the disk: a file that uses CRLF keeps CRLF on every line, the records table included."""
+        return text.replace("\n", "\r\n") if self.crlf else text
 
     def _migrate_legacy_state(self):
         starts, ends = self.text.count(STATE_START), self.text.count(STATE_END)
@@ -320,28 +494,25 @@ class MarkdownLedger:
             entry = self.entries[legacy_id]["entry"]
         # Remove only the machine block. The heading and any human notes in
         # the surrounding section are user content and must remain untouched.
-        updated = self.text[:match.start()] + self.text[match.end():]
-        # Replace the legacy state and add its new record in one atomic write.
-        if legacy_id not in self.entries:
-            heading = re.search(r"(?m)^##\s+Ark 生成记录\s*$", updated)
-            rendered = self._render(entry)
-            if heading:
-                next_heading = re.search(r"(?m)^##\s+", updated[heading.end():])
-                insertion = heading.end() + (next_heading.start() if next_heading else len(updated) - heading.end())
-                updated = updated[:insertion].rstrip() + "\n\n" + rendered + "\n\n" + updated[insertion:].lstrip()
-            else:
-                updated = updated.rstrip() + "\n\n## Ark 生成记录\n\n" + rendered + "\n"
-        atomic_write(self.path, updated, expected_bytes=self.text.encode("utf-8"))
-        self.text = updated
-        self._parse()
-
-    def __exit__(self, *_):
-        if self.lock_fd is not None:
-            os.close(self.lock_fd)
+        expected = self.raw  # the bytes `self.text` was read from
+        original_text, original_entries = self.text, self.entries
+        self.text = self.text[:match.start()] + self.text[match.end():]
         try:
-            self.lock_path.unlink()
-        except FileNotFoundError:
-            pass
+            self._parse()  # record offsets moved with the removed block
+            if legacy_id in self.entries:
+                written = self._as_written(self.text)
+                atomic_write(self.path, written, expected_bytes=expected, lock_held=self._lock is not None)
+                self.raw = written.encode("utf-8")
+            else:
+                self.save(entry, expected_bytes=expected)
+        except Exception:
+            self.text, self.entries = original_text, original_entries
+            raise
+
+    def __exit__(self, *exc):
+        lock, self._lock = self._lock, None
+        if lock is not None:
+            lock.__exit__(*exc)
 
     def _parse(self):
         self.entries = {}
@@ -406,51 +577,72 @@ class MarkdownLedger:
             self.entries[entry_id] = {"entry": entry, "start": block_start, "end": block_end}
 
     def _render(self, entry):
+        """One execution as a table row, wrapped in the markers the parser reads."""
         record_id = entry["record_id"]
         payload = base64.urlsafe_b64encode(json.dumps(entry, ensure_ascii=False, separators=(",", ":")).encode("utf-8")).decode("ascii")
-        esc = html.escape
-        rows = [
-            ("Ark 请求", entry.get("request")),
-            ("Ark 响应", entry.get("response")),
-            ("Ark 执行状态", {k: entry.get(k) for k in ("request_sha256", "task_id", "status", "updated_at", "error", "saved_files") if entry.get(k) is not None}),
-        ]
-        # A real HTML table safely contains multiline JSON. Markdown pipe tables
-        # cannot contain unescaped newlines, even inside <pre>/<details> tags.
-        table = ["<table>", "<thead><tr><th>记录项</th><th>内容</th></tr></thead>", "<tbody>"]
-        for label, value in rows:
-            encoded = json.dumps(value, ensure_ascii=False, indent=2) if value is not None else "待生成"
-            details = "<details><summary>查看完整记录</summary><pre>" + esc(encoded) + "</pre></details>"
-            table.append("<tr><th>" + esc(label) + "</th><td>" + details + "</td></tr>")
-        table.extend(["</tbody>", "</table>"])
-        title = entry.get("generation_number", record_id[:8])
-        return (f"<!-- ARKCLI_GENERATION:{record_id}:START -->\n"
-                f"### 生成记录 {title}\n\n" + "\n".join(table) + "\n\n"
+        return (f"<!-- ARKCLI_GENERATION:{record_id}:START -->\n" + record_row(entry) + "\n"
                 f"<!-- ARKCLI_DATA:{payload} -->\n"
                 f"<!-- ARKCLI_GENERATION:{record_id}:END -->")
 
-    def save(self, entry):
-        entry["updated_at"] = now()
-        rendered = self._render(entry)
-        # Reload immediately before replacement so edits made while Ark is
-        # running (especially the current prompt) are retained.
-        expected_bytes = self.path.read_bytes()
-        self.text = expected_bytes.decode("utf-8")
-        self._parse()
-        item = self.entries.get(entry["record_id"])
-        if item:
-            self.text = self.text[:item["start"]] + rendered + self.text[item["end"]:]
+    def _with_records(self, entry):
+        """The file text with `entry` saved and every generation drawn as one row of the single records table."""
+        text = self.text
+        records = [item["entry"] for item in sorted(self.entries.values(), key=lambda item: item["start"])]
+        if any(item["record_id"] == entry["record_id"] for item in records):
+            records = [entry if item["record_id"] == entry["record_id"] else item for item in records]
         else:
-            heading = re.search(r"(?m)^##\s+Ark 生成记录\s*$", self.text)
+            records.append(entry)
+        table = record_table([self._render(item) for item in records])
+        heading = LEDGER_HEADING_RE.search(text)
+        if not self.entries:
             if heading:
-                next_heading = re.search(r"(?m)^##\s+", self.text[heading.end():])
-                section_end = heading.end() + (next_heading.start() if next_heading else len(self.text) - heading.end())
-                insertion = section_end
-                if self.text[heading.end():section_end].strip() in EMPTY_LEDGER_PLACEHOLDERS:
-                    insertion = heading.end()  # the template's placeholder line gives way to the first record
-                self.text = self.text[:insertion].rstrip() + "\n\n" + rendered + "\n\n" + self.text[section_end:].lstrip()
+                following = re.search(r"(?m)^#{1,2}[ \t]", text[heading.end():])
+                close = heading.end() + (following.start() if following else len(text) - heading.end())
+                notes = record_notes(text[heading.end():close])  # the placeholder table gives way to the real rows
+                head = text[:heading.start()] + LEDGER_HEADING + "\n\n" + (notes + "\n\n" if notes else "")
+                tail = text[close:]
             else:
-                self.text = self.text.rstrip() + "\n\n## Ark 生成记录\n\n" + rendered + "\n"
-        atomic_write(self.path, self.text, expected_bytes=expected_bytes)
+                head, tail = text.rstrip() + "\n\n" + LEDGER_HEADING + "\n\n", ""
+            return head + table + (("\n\n" + tail.lstrip("\n")) if tail.strip() else "\n")
+        spans = sorted((item["start"], item["end"]) for item in self.entries.values())
+        # Rows written in this layout already share one <table>; records of the older vertical layout each
+        # carried a table of their own. All of them are redrawn here. The frame is found by its lines, so other
+        # line endings, blank lines or a note written inside it never leave half a table behind.
+        start, above = opening_frame(text[:spans[0][0]])
+        end, below = closing_frame(text[spans[-1][1]:])
+        end += spans[-1][1]
+        head, tail = text[:start], text[end:]
+        if heading and heading[0] != LEDGER_HEADING:
+            # The executor owns this section: older projects get the current heading with the current layout.
+            if heading.start() >= end:
+                offset = heading.start() - end
+                tail = tail[:offset] + LEDGER_HEADING + tail[offset + len(heading[0]):]
+            elif heading.end() <= start:
+                head = head[:heading.start()] + LEDGER_HEADING + head[heading.end():]
+        # Text a person wrote between records survives the redraw, after the table; the frame itself never counts.
+        notes = [note for (_, previous_end), (item_start, _) in zip(spans, spans[1:]) for note in frame_notes(text[previous_end:item_start])]
+        head = head.rstrip() + "\n\n" if head.strip() else ""
+        if above:
+            head += "\n\n".join(above) + "\n\n"
+        tail = ("\n\n" + tail.lstrip("\n")) if tail.strip() else "\n"
+        notes += below
+        return head + table + (("\n\n" + "\n\n".join(notes)) if notes else "") + tail
+
+    def save(self, entry, expected_bytes=None):
+        """Persist `entry` and redraw the records table with one row per execution.
+
+        The ledger holds an exclusive path lock from read through replace, preventing a concurrent
+        executor from racing the comparison. The byte check catches edits visible before replacement.
+        """
+        entry["updated_at"] = now()
+        if expected_bytes is None:
+            self._read()
+            expected_bytes = self.raw
+            self._parse()
+        updated = self._with_records(entry)
+        written = self._as_written(updated)
+        atomic_write(self.path, written, expected_bytes=expected_bytes, lock_held=self._lock is not None)
+        self.text, self.raw = updated, written.encode("utf-8")
         self._parse()
 
     def find_task(self, task_id):
@@ -503,6 +695,153 @@ class MarkdownLedger:
         active = [item["entry"] for item in self.entries.values()
                   if item["entry"].get("status") not in TERMINAL_STATUSES]
         return max(active, key=lambda e: e.get("updated_at", "")) if active else None
+
+
+def ledger_entries_in_order(ledger):
+    """The records of a ledger as they appear in the file (oldest row first)."""
+    return sorted(ledger.entries.values(), key=lambda item: item["start"])
+
+
+def asset_entry_target(stem, sources):
+    """(asset Markdown, asset ID) of the entry that owns an image, judged by the sources the image declares."""
+    owners = [(path, key) for path, key in sources if stem == key or stem.startswith(key + "-")]
+    return max(owners, key=lambda item: len(item[1])) if owners else None
+
+
+def with_asset_records(text, key, block):
+    """Put the executor's records table into asset entry `key`, after 媒体状态, leaving the rest of the file alone."""
+    heading = re.search(r"^(#{1,6})\s+" + re.escape(key) + r"(?=\s|$)", text, re.M)
+    if not heading:
+        raise RuntimeError(f"asset entry {key} was not found")
+    following = re.search(r"(?m)^#{1,%d}\s" % len(heading[1]), text[heading.end():])
+    close = heading.end() + (following.start() if following else len(text) - heading.end())
+    entry = text[heading.end():close]
+    written = re.search(re.escape(ASSET_RECORDS_START) + r".*?" + re.escape(ASSET_RECORDS_END), entry, re.S)
+    skeleton = ASSET_RECORD_SKELETON.search(entry)
+    if written:  # an earlier copy: the table is replaced where it stands
+        entry = entry[:written.start()] + block + entry[written.end():]
+    elif skeleton:  # the empty table a director wrote from the template gives way to the real rows
+        before, after = entry[:skeleton.start()], entry[skeleton.end():]
+        if not before.rstrip().endswith(("生成记录：", "生成记录:")):
+            before = before.rstrip() + "\n\n- 生成记录：\n\n"
+        entry = before + block + ("\n\n" + after.lstrip("\n") if after.strip() else "\n")
+    else:
+        label = re.search(r"(?m)^-[ \t]*生成记录[：:][ \t]*\r?\n", entry)
+        status = re.search(r"(?m)^-[ \t]*媒体状态[：:][^\n]*\r?\n?", entry)
+        if label:  # the label survived, its table did not
+            after = entry[label.end():]
+            entry = entry[:label.end()] + "\n" + block + (after if after.startswith(("\n", "\r")) else "\n" + after)
+        elif status:
+            entry = entry[:status.end()] + "- 生成记录：\n\n" + block + "\n" + entry[status.end():]
+        else:
+            entry = entry.rstrip() + "\n\n- 生成记录：\n\n" + block + "\n"
+    return text[:heading.end()] + entry + text[close:]
+
+
+def declared_asset_owner(text, stem, root):
+    """Resolve only the source entry selected as this image's owner."""
+    header = LEDGER_HEADING_RE.split(text, maxsplit=1)[0]
+    sources = [(Path(match[1].strip()), match[2].strip())
+               for match in ASSET_SOURCE.finditer(header)]
+    selected = asset_entry_target(stem, sources)
+    if selected is None:
+        return None
+    source, key = selected
+    resolved = source if source.is_absolute() else Path(root) / source
+    return Path(resolved).resolve(), key
+
+
+def image_records_for_asset(root, asset_path, asset_id, current_markdown, current_ledger):
+    """Collect records from existing siblings that actually belong to this asset entry."""
+    combined = {}
+    current_path = Path(current_markdown).resolve()
+    for item in ledger_entries_in_order(current_ledger):
+        entry = item["entry"]
+        if entry.get("kind") == "image":
+            combined[entry["record_id"]] = entry
+    ref_root = (Path(root) / "reference").resolve()
+    if not ref_root.is_dir():
+        return sorted(combined.values(), key=lambda entry: (str(entry.get("created_at") or ""), entry["record_id"]))
+    ref_root.relative_to(Path(root).resolve())
+    for candidate in ref_root.rglob("*.md"):
+        candidate = candidate.resolve()
+        try:
+            candidate.relative_to(ref_root)
+        except ValueError:
+            continue
+        if candidate == current_path:
+            continue
+        try:
+            data = candidate.read_bytes()
+        except OSError as exc:
+            raise RuntimeError(f"cannot inspect reference Markdown; kept the asset copy unchanged: {candidate}") from exc
+        try:
+            text = data.decode("utf-8").replace("\r\n", "\n")
+        except UnicodeError:
+            # If the file even declares this asset, a partial mirror must not replace its rows.
+            declaration_text = data.decode("utf-8", errors="ignore")
+            if declared_asset_owner(declaration_text, candidate.stem, root) == (asset_path, asset_id):
+                raise RuntimeError(f"matching image ledger is unreadable; kept the asset copy unchanged: {candidate}")
+            continue
+        owner = declared_asset_owner(text, candidate.stem, root)
+        if owner != (asset_path, asset_id):
+            continue
+        try:
+            other = MarkdownLedger(candidate)
+            other.text, other.raw = text, data
+            other._parse()
+        except (RuntimeError, ValueError) as exc:
+            raise RuntimeError(f"matching image ledger is unreadable; kept the asset copy unchanged: {candidate}") from exc
+        for item in ledger_entries_in_order(other):
+            entry = item["entry"]
+            if entry.get("kind") == "image":
+                combined.setdefault(entry["record_id"], entry)
+    return sorted(combined.values(), key=lambda entry: (str(entry.get("created_at") or ""), entry["record_id"]))
+
+
+def sync_asset_records(ledger, markdown, project):
+    """Copy image records from all variants into their owning asset entry; returns that Markdown or None."""
+    current_records = [item["entry"] for item in ledger_entries_in_order(ledger) if item["entry"].get("kind") == "image"]
+    if not current_records:
+        return None
+    current = LEDGER_HEADING_RE.split(ledger.text, maxsplit=1)[0]
+    declared = [(match[1].strip(), match[2].strip()) for match in ASSET_SOURCE.finditer(current)]
+    target = asset_entry_target(Path(markdown).stem, declared)
+    if target is None:
+        return None  # relay frames, key frames and other images that are not an asset have no entry to update
+    source, key = target
+    root = Path(next((item["project_root"] for item in reversed(current_records) if item.get("project_root")), project)).resolve()
+    path = Path(source)
+    path = (path if path.is_absolute() else root / path).resolve()
+    if root not in path.parents:
+        raise RuntimeError(f"asset source {source} is outside the project; only project files are written")
+    with path_write_lock(path):
+        records = image_records_for_asset(root, path, key, markdown, ledger)
+        original = path.read_bytes()
+        text = original.decode("utf-8")
+        crlf = uses_crlf(original)
+        updated = with_asset_records(text.replace("\r\n", "\n"), key, asset_records_block(records))
+        if crlf:
+            updated = updated.replace("\n", "\r\n")
+        if updated != text:
+            atomic_write(path, updated, expected_bytes=original, lock_held=True)
+    return path
+
+
+@contextlib.contextmanager
+def asset_record_mirror(ledger, markdown, project):
+    """When a run on an image Markdown ends, copy its records into the asset entry.
+
+    The copy is a convenience view for the asset file: the image Markdown stays the
+    record that recovery reads, so a failed copy is reported and never fails the generation.
+    """
+    try:
+        yield
+    finally:
+        try:
+            sync_asset_records(ledger, markdown, project)
+        except Exception as exc:
+            print(f"WARNING: generation records were not copied into the asset Markdown: {exc}", file=sys.stderr)
 
 
 def walk(value):
@@ -862,7 +1201,10 @@ def classify_media_ref(url, project):
     if value.lower().startswith(("data:", "asset://", "tos://")):
         return value.split(":", 1)[0], value
     if value.lower().startswith("file:"):
-        path_text = unquote(urlparse(value).path)
+        uri = urlparse(value)
+        if uri.netloc and uri.netloc.lower() != "localhost":
+            raise NotSubmitted("file URI must refer to a local file inside the project")
+        path_text = unquote(uri.path)
         path = Path(path_text.lstrip("/") if os.name == "nt" and len(path_text) > 2 and path_text[2] == ":" else path_text)
     elif "://" in value:
         return "remote", value
@@ -870,7 +1212,13 @@ def classify_media_ref(url, project):
         path = Path(value[1:] if value.startswith("@") else value).expanduser()
     if not path.is_absolute():
         path = Path(project) / path
-    path = Path(os.path.normpath(str(path)))
+    try:
+        path = path.resolve()
+    except (OSError, RuntimeError) as exc:
+        raise NotSubmitted(f"cannot resolve local media file: {path}") from exc
+    root = Path(project).resolve()
+    if path != root and root not in path.parents:
+        raise NotSubmitted(f"local media file is outside the project: {path}")
     if not path.is_file():
         raise NotSubmitted(f"local media file not found: {path}")
     return "local", path
@@ -1186,7 +1534,7 @@ def main():
             print("PREFLIGHT PASS. Manual media/model checks and specific user authorization remain required.", file=sys.stderr)
             for item in report["issues"]:
                 print(f"WARNING [{item['code']}] {item['message']}", file=sys.stderr)
-        with MarkdownLedger(markdown) as ledger:
+        with MarkdownLedger(markdown) as ledger, asset_record_mirror(ledger, markdown, project):
             legacy_candidates = set()
             if request_path:
                 legacy_candidates.add(request_path.with_name(request_path.stem + ".execution.json"))
