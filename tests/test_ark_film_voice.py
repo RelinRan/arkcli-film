@@ -22,6 +22,22 @@ voice = load("ark_film_voice")
 film = load("ark_film_generate")
 TEXT = "这条路，我走了十年，从没想过回头。"
 SPEC = "30岁男性，中低音，略带沙哑，语速偏慢"
+# arkcli's audio branch takes the TTS family in this dotted form.
+TTS_MODEL = "doubao-seed-tts-2.0"
+
+
+def plan(args, project):
+    return voice.plan_from_args(args, project, film)
+
+
+def select_tts(project, profile=None):
+    """Record the project's TTS choice the way ark_film_models.py select does; `profile` binds it to one profile."""
+    return film.save_model_selection(project, {
+        "schema": "arkcli-film.models.v1", "selected_at": "2026-12-22 10:00 +0800", "cli_version": "1.0.50",
+        "profiles": [], "evidence_failures": [],
+        "models": {"tts": {"default": TTS_MODEL, "allowed": [TTS_MODEL], "choices": {
+            TTS_MODEL: {"model": "doubao-seed-tts-2-0", "display_name": "Doubao-语音合成-2.0", "kind": "plan",
+                        "profile": profile, "status": "可用"}}}}})
 
 
 def mp3_stream(seconds, version=2, bitrate_index=8, rate_index=1, tag=True, id3=False):
@@ -71,26 +87,30 @@ class VoiceUnitTests(unittest.TestCase):
         self.assertAlmostEqual(voice.estimate_seconds("一" * 45), 10.0, places=6)
 
     def test_arguments_are_validated_before_anything_is_sent(self):
-        project = Path(tempfile.gettempdir())
-        good = voice.plan_from_args(namespace(), project)
-        self.assertEqual(good["speaker"], "zh_male_example")
-        self.assertEqual(good["model"], voice.DEFAULT_MODEL)
-        self.assertEqual(Path(good["tone_path"]).relative_to(project).as_posix(), "tones/林云舟.mp3")
-        self.assertEqual(Path(voice.plan_from_args(namespace(out_name="林云舟-激动"), project)["tone_path"]).name, "林云舟-激动.mp3")
-        cases = [
-            namespace(speaker="bad speaker"), namespace(text="   "), namespace(text="[ACTION] "),
-            namespace(text="含|竖线"), namespace(character="甲|乙"), namespace(voice_spec="a|b"),
-            namespace(speech_rate=101), namespace(loudness_rate=-51), namespace(sample_rate="22050 "),
-            namespace(additions="[1,2]"), namespace(additions="{not json"), namespace(emotion="very happy!"),
-            namespace(text=None, text_file=Path(tempfile.gettempdir()) / "missing-voice-text.txt"),
-            namespace(profile="bad profile"), namespace(model="bad model"),
-        ]
-        for number, args in enumerate(cases):
-            with self.assertRaises(voice.VoiceError, msg=f"case {number}"):
-                voice.plan_from_args(args, project)
-        additions = voice.plan_from_args(namespace(additions='{"context_texts":["平静"]}', speech_rate=0), project)
-        self.assertEqual(json.loads(additions["additions"]), {"context_texts": ["平静"]})
-        self.assertEqual(additions["speech_rate"], 0)  # an explicit 0 is forwarded, not dropped
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            with self.assertRaisesRegex(voice.VoiceError, "no TTS model was given and the project has no selected tts model"):
+                plan(namespace(), project)  # nothing is invented in place of the user's choice
+            select_tts(project)
+            good = plan(namespace(), project)
+            self.assertEqual(good["speaker"], "zh_male_example")
+            self.assertEqual(good["model"], TTS_MODEL)
+            self.assertEqual(Path(good["tone_path"]).relative_to(project).as_posix(), "tones/林云舟.mp3")
+            self.assertEqual(Path(plan(namespace(out_name="林云舟-激动"), project)["tone_path"]).name, "林云舟-激动.mp3")
+            cases = [
+                namespace(speaker="bad speaker"), namespace(text="   "), namespace(text="[ACTION] "),
+                namespace(text="含|竖线"), namespace(character="甲|乙"), namespace(voice_spec="a|b"),
+                namespace(speech_rate=101), namespace(loudness_rate=-51), namespace(sample_rate="22050 "),
+                namespace(additions="[1,2]"), namespace(additions="{not json"), namespace(emotion="very happy!"),
+                namespace(text=None, text_file=Path(tempfile.gettempdir()) / "missing-voice-text.txt"),
+                namespace(profile="bad profile"), namespace(model="bad model"), namespace(model="doubao-seed-tts-3-0"),
+            ]
+            for number, args in enumerate(cases):
+                with self.assertRaises(voice.VoiceError, msg=f"case {number}"):
+                    plan(args, project)
+            additions = plan(namespace(additions='{"context_texts":["平静"]}', speech_rate=0), project)
+            self.assertEqual(json.loads(additions["additions"]), {"context_texts": ["平静"]})
+            self.assertEqual(additions["speech_rate"], 0)  # an explicit 0 is forwarded, not dropped
 
     def test_duration_is_read_from_mp3_frame_headers(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -109,17 +129,36 @@ class VoiceUnitTests(unittest.TestCase):
         self.assertIsNotNone(voice.duration_warning(None))
 
     def test_argv_shape(self):
-        plan = voice.plan_from_args(namespace(speech_rate=0, emotion="sad", profile="agent-plan"), Path(tempfile.gettempdir()))
-        argv = voice.build_argv(plan, Path("stage dir"), True)
+        with tempfile.TemporaryDirectory() as tmp:
+            select_tts(Path(tmp))
+            built = plan(namespace(speech_rate=0, emotion="sad", profile="agent-plan"), Path(tmp))
+        self.assertEqual(Path(built["tone_path"]).name, "林云舟.mp3")
+        argv = voice.build_argv(built, Path("stage dir"), True)
         self.assertEqual(argv[:2], ["+gen", "--profile"])
-        self.assertEqual(argv[2:8], ["agent-plan", "--modality", "audio", "--model", voice.DEFAULT_MODEL, "--speaker"])
+        self.assertEqual(argv[2:8], ["agent-plan", "--modality", "audio", "--model", TTS_MODEL, "--speaker"])
         self.assertEqual(argv[argv.index("--speech-rate") + 1], "0")
         self.assertEqual(argv[argv.index("--emotion") + 1], "sad")
         self.assertNotIn("--loudness-rate", argv)
         self.assertEqual(argv[argv.index("--save-to") + 1], str(Path("stage dir")))
         self.assertLess(argv.index("--dry-run"), argv.index("--"))
         self.assertEqual(argv[-2:], ["--", TEXT])
-        self.assertNotIn("--dry-run", voice.build_argv(plan, Path("stage dir"), False))
+        self.assertNotIn("--dry-run", voice.build_argv(built, Path("stage dir"), False))
+
+    def test_the_recorded_choice_decides_the_model_and_the_profile_it_runs_on(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            project = Path(tmp)
+            select_tts(project, profile="agent-plan")
+            built = plan(namespace(), project)
+            self.assertEqual((built["model"], built["profile"]), (TTS_MODEL, "agent-plan"))
+            self.assertEqual(voice.build_argv(built, Path("stage dir"), True)[:4], ["+gen", "--profile", "agent-plan", "--modality"])
+            self.assertEqual(plan(namespace(profile="agent-plan"), project)["profile"], "agent-plan")
+            for args in (namespace(profile="film-team"), namespace(model="doubao-seed-tts-3-0")):
+                with self.assertRaisesRegex(voice.VoiceError, "ark_film_models.py list"):
+                    plan(args, project)
+            film.model_selection_path(project).write_bytes(b"{broken")
+            with self.assertRaisesRegex(voice.VoiceError, "is not valid UTF-8 JSON"):
+                plan(namespace(), project)
+
 
 
 class VoiceFlowTests(unittest.TestCase):
@@ -129,6 +168,7 @@ class VoiceFlowTests(unittest.TestCase):
         self.project = Path(self.temp.name) / "proj"
         (self.project / "assets").mkdir(parents=True)
         self.calls, self.staging = [], []
+        select_tts(self.project)
 
     def run_voice(self, argv, error=None, late_error=None, seconds=6.0, payload=None):
         def fake_run_cli(target, cli_argv, env):
@@ -321,6 +361,32 @@ class VoiceFlowTests(unittest.TestCase):
         self.assertIn(voice.PLACEHOLDER_SPEC, tones)  # voice_spec is not invented when neither the flag nor an older row has it
         self.assertLess(tones.index("| 周雨 |"), tones.index("| 林云舟 |"))
         self.assertEqual(len(list((self.project / "back" / "tones").glob("tones-*.md"))), 1)
+
+    def test_without_a_selected_tts_model_nothing_is_sent(self):
+        code, _, errors = self.run_voice(["--character", "林云舟", "--speaker", "zh_male_example", "--text", TEXT, "--project-root",
+                                          str(self.project), "--model", "doubao-seed-tts-3-0", "--confirm"])
+        self.assertEqual((code, self.calls), (1, []))  # a model arkcli might take is still not the user's choice
+        self.assertIn("is not among the tts models the user selected (doubao-seed-tts-2.0)", errors)
+        film.model_selection_path(self.project).unlink()
+        preview = ["--character", "林云舟", "--text", TEXT, "--project-root", str(self.project)]
+        client = ["--character", "林云舟", "--speaker", "zh_male_example", "--text", TEXT, "--project-root", str(self.project), "--dry-run"]
+        for argv in (preview, client, self.confirm()):
+            code, output, errors = self.run_voice(argv)
+            self.assertEqual((code, self.calls), (1, []))
+            self.assertIn("no TTS model was given and the project has no selected tts model", errors)
+            self.assertIn("ark_film_models.py select", errors)
+            self.assertNotIn("OFFLINE PREVIEW ONLY", output)
+        self.assertFalse((self.project / "tones").exists())
+
+    def test_the_selected_tts_model_runs_on_its_own_profile(self):
+        select_tts(self.project, profile="agent-plan")
+        code, output, errors = self.run_voice(self.confirm())
+        self.assertEqual((code, self.calls[0][:4]), (0, ["+gen", "--profile", "agent-plan", "--modality"]))  # no --profile was given
+        self.assertEqual(self.calls[0][self.calls[0].index("--model") + 1], TTS_MODEL)
+        self.assertIn('"profile": "agent-plan"', output)
+        code, _, errors = self.run_voice(self.confirm("--profile", "platform"))
+        self.assertEqual((code, self.calls[1:] and self.calls[1][:2]), (1, []))
+        self.assertIn("was selected on profile 'agent-plan', not 'platform'", errors)
 
     def test_missing_speaker_or_empty_text_stops_before_arkcli(self):
         for argv in (["--character", "林云舟", "--text", TEXT, "--dry-run", "--project-root", str(self.project)],

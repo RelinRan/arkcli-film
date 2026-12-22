@@ -87,6 +87,18 @@ def same_paths(actual, expected):
         for a, e in zip(left, right))
 
 
+def select_models(project, video=("m", "ep-1"), image=("m", "ep-1"), profiles=None):
+    """Record a selection the way ark_film_models.py select does; `profiles` binds a model to one profile."""
+    models = {}
+    for kind, ids in (("video", video), ("image", image)):
+        if ids:
+            models[kind] = {"default": ids[0], "allowed": list(ids), "choices": {
+                model_id: {"model": model_id, "display_name": model_id, "kind": "model",
+                           "profile": (profiles or {}).get(model_id), "status": "Available"} for model_id in ids}}
+    return film.save_model_selection(project, {"schema": "arkcli-film.models.v1", "selected_at": "2026-12-22 10:00 +0800",
+                                               "cli_version": "1.0.50", "profiles": [], "evidence_failures": [], "models": models})
+
+
 class PathAssertions:
     def assertSamePaths(self, actual, expected):
         if not same_paths(actual, expected):
@@ -813,12 +825,37 @@ class RequestPlanTests(PathAssertions, unittest.TestCase):
         self.tone.parent.mkdir(parents=True)
         self.image.write_bytes(b"png-bytes")
         self.tone.write_bytes(b"mp3-bytes")
+        select_models(self.project)
 
     def text(self, prompt="镜头"):
         return {"type": "text", "text": prompt}
 
     def media(self, item_type, url, role):
         return {"type": item_type, item_type: {"url": url}, "role": role}
+
+    def test_only_a_model_the_user_selected_is_ever_planned(self):
+        body = {"model": "m", "content": [self.text()], "watermark": False}
+        for kind, model in (("video", "doubao-seedance-2-6-261215"), ("image", "ep-9"), ("image", "doubao-seedream-5-5-261028")):
+            with self.subTest(kind=kind, model=model), self.assertRaisesRegex(film.ModelNotSelected, "not among the " + kind):
+                film.plan_request(dict(body, model=model), kind, self.project)
+        path = film.model_selection_path(self.project)
+        for content in (b'{"models": []}', b"\xff"):
+            path.write_bytes(content)
+            with self.subTest(content=content), self.assertRaisesRegex(film.ModelNotSelected, "model selection"):
+                film.plan_request(body, "video", self.project)  # a broken selection never falls back to any model
+        self.assertIsInstance(film.ModelNotSelected("x"), film.NotSubmitted)
+
+    def test_a_selected_model_runs_on_the_profile_it_is_selected_on(self):
+        body = {"model": "m", "content": [self.text()], "watermark": False}
+        self.assertEqual(film.plan_request(body, "video", self.project)["argv"][:2], ["api", CREATE])  # unbound: as called
+        select_models(self.project, profiles={"m": "film-team"})
+        for given in (None, "film-team"):
+            plan = film.plan_request(body, "video", self.project, profile=given)
+            self.assertEqual((plan["profile"], plan["argv"][:2]), ("film-team", ["--profile", "film-team"]))
+        local = dict(body, content=[self.text(), self.media("image_url", "@reference/characters/C01.png", "reference_image")])
+        self.assertEqual(film.plan_request(local, "video", self.project)["argv"][:4], ["+gen", "--profile", "film-team", "--model"])
+        with self.assertRaisesRegex(film.ModelNotSelected, "was selected on profile 'film-team', not 'other'"):
+            film.plan_request(body, "video", self.project, profile="other")
 
     def test_url_only_video_takes_the_raw_api_route(self):
         body = {"model": "m", "content": [self.text(), self.media("image_url", "https://example.invalid/a.png", "reference_image")],
@@ -979,6 +1016,7 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         (self.project / "assets").mkdir(parents=True)
         self.target = {"prefix": ["arkcli"], "name": "arkcli", "mode": "exe"}
         self.calls = []
+        select_models(self.project)
 
     def run_main(self, argv, responses=()):
         pending = list(responses)
@@ -1040,6 +1078,49 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
 
     def image_md(self, body, name="C01.md", extra=""):
         return write_request(self.project / "reference" / "characters" / name, body, prompt_heading="## 提示词", extra=extra)
+
+    def test_a_model_the_user_has_not_selected_never_reaches_arkcli(self):
+        shot = self.shot({"model": "doubao-seedance-2-6-261215", "content": [{"type": "text", "text": "镜头"}], "watermark": False})
+        before = shot.read_text(encoding="utf-8")
+        for flags, stream, expected in (((), "output", "ROUTE ERROR: model"), (("--dry-run",), "errors", "error: model"),
+                                        (("--confirm",), "errors", "error: video preflight blocked submission. [model_selection]")):
+            code, output, errors = self.run_main([str(shot), "--kind", "video"] + list(flags))
+            self.assertEqual((code, self.calls), (1, []), flags)
+            self.assertIn(expected, locals()[stream])
+            self.assertIn("is not among the video models the user selected (m, ep-1)", output + errors)
+            self.assertIn("ark_film_models.py select", output + errors)
+        self.assertEqual(shot.read_text(encoding="utf-8"), before)  # a refused request leaves no record
+
+    def test_without_a_recorded_selection_nothing_is_submitted(self):
+        film.model_selection_path(self.project).unlink()
+        shot = self.shot({"model": "m", "content": [{"type": "text", "text": "镜头"}], "watermark": False})
+        markdown = self.image_md(self.IMAGE_BODY)
+        for args in ([str(shot), "--kind", "video", "--confirm"], [str(markdown), "--kind", "image", "--confirm"],
+                     [str(markdown), "--kind", "image", "--dry-run"]):
+            code, output, errors = self.run_main(args)
+            self.assertEqual((code, self.calls), (1, []), args)
+            self.assertIn("no video model has been selected" if "video" in args else "no image model has been selected", errors)
+        self.assertEqual(self.records(markdown), [])
+
+    def test_the_selected_models_profile_is_applied_to_the_call_and_the_record(self):
+        select_models(self.project, profiles={"m": "film-team"})
+        body = {"model": "m", "content": [{"type": "text", "text": "镜头"}], "watermark": False}
+        shot = self.shot(body)
+        done = [{"id": "cgt-p"}, {"status": "succeeded", "video_url": "https://example.invalid/v.mp4"}]
+        code, _, errors = self.run_main([str(shot), "--kind", "video", "--confirm"], done)
+        self.assertEqual((code, self.calls[0][:2]), (0, ["--profile", "film-team"]))  # no --profile was given
+        [record] = self.records(shot)
+        self.assertEqual(record["profile"], "film-team")
+        Path(record["saved_files"][0]).unlink()
+        self.calls.clear()
+        code, output, _ = self.run_main([str(shot), "--kind", "video"])
+        self.assertEqual((code, self.calls), (0, []))  # the offline preview only reports it
+        self.assertIn("profile=film-team", output)
+        other = self.shot(body, name="EP001-S001-002.md")
+        code, _, errors = self.run_main([str(other), "--kind", "video", "--confirm", "--profile", "film-other"], done)
+        self.assertEqual((code, self.calls), (1, []))  # another profile would mean another account or billing
+        self.assertIn("was selected on profile 'film-team', not 'film-other'", errors)
+        self.assertEqual(self.records(other), [])
 
     def test_storyboard_video_lands_in_project_video_and_relay(self):
         body = {"model": "m", "content": [{"type": "text", "text": "镜头"}], "watermark": False, "return_last_frame": True}

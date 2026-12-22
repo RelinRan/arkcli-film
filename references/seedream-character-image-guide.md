@@ -172,7 +172,7 @@
 API（仅 Seedream 4.0；`sequential_image_generation`、`stream` 没有 `+gen` flag，只能走 raw API；4.0 的默认像素已超过本 skill 的 261 万默认口径，使用前由用户确认分辨率）：
 ```json
 {
-  "model": "<当期可调用的 Seedream 4.0 模型 ID 或接入点 ID>",
+  "model": "<用户为项目选定的 Seedream 4.0 调用 ID（settings/models.json 的允许值）>",
   "prompt": "……",
   "size": "2K",
   "sequential_image_generation": "auto",
@@ -208,7 +208,7 @@ API（仅 Seedream 4.0；`sequential_image_generation`、`stream` 没有 `+gen` 
 API（`background` 没有 `+gen` flag，带该字段的请求只能走 raw API，参考图需为 HTTPS 地址或 data URL；项目内的参考图用 `@reference/…` 引用时要删掉 `background`）：
 ```json
 {
-  "model": "<当期可调用的 Seedream 模型 ID 或接入点 ID>",
+  "model": "<用户为项目选定的 Seedream 调用 ID（settings/models.json 的允许值）>",
   "prompt": "以图1中的角色为唯一主体，严格保持……",
   "image": ["https://.../character-front.png"],
   "size": "1.5K",
@@ -258,7 +258,7 @@ API（`background` 没有 `+gen` flag，带该字段的请求只能走 raw API�
 API（`background=transparent` 没有 `+gen` flag，只能走 raw API）：
 ```json
 {
-  "model": "<当期可调用的 Seedream 模型 ID 或接入点 ID>",
+  "model": "<用户为项目选定的 Seedream 调用 ID（settings/models.json 的允许值）>",
   "prompt": "……",
   "size": "1.5K",
   "output_format": "png",
@@ -429,7 +429,7 @@ API（`background=transparent` 没有 `+gen` flag，只能走 raw API）：
 
 ```json
 {
-  "model": "<当期可调用的 Seedream 模型 ID 或接入点 ID>",
+  "model": "<用户为项目选定的 Seedream 调用 ID（settings/models.json 的允许值）>",
   "prompt": "沈砚的正面全身定妆图，……",
   "size": "1.5K",
   "output_format": "png",

@@ -416,9 +416,23 @@ class Checker:
                 self.add("frame_mode", path, "Strict frame roles must be unique")
             if "reference_audio" in roles and any(role in roles for role in ("first_frame", "last_frame")):
                 self.add("audio_frame_conflict", path, "Reference audio conflicts with strict first/last-frame mode")
-            self.film.plan_request(body, "video", self.root)
+            if self.check_model(body, path):
+                self.film.plan_request(body, "video", self.root)
         except (OSError, ValueError, KeyError, TypeError, self.film.NotSubmitted) as exc:
             self.add("request_invalid", path, str(exc))
+
+    def check_model(self, body, path):
+        """False when the video model is not one the user selected: the request is then not planned any further."""
+        check = getattr(self.film, "check_model_selection", None)
+        if check is None:
+            self.add("script_version", path, "ark_film_generate.py beside this checker is older and cannot verify the model selection; copy the current version")
+            return True
+        try:
+            check(self.root, "video", body["model"])
+        except self.film.ModelNotSelected as exc:
+            self.add("model_selection", path, str(exc))
+            return False
+        return True
 
     def run(self, shots):
         self.index_assets()

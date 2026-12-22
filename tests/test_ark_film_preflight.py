@@ -26,6 +26,10 @@ class PreflightTests(unittest.TestCase):
         self.write("screenplay/episode-001.md", "## EP001-S001 外景·街口·清晨\n")
         self.body = {"model": "model-test", "content": [{"type": "text", "text": "林云舟站在街口，画面无字幕。"}], "watermark": False}
         self.shot = self.root / "storyboard/EP001-S001-002.md"
+        # The project's recorded model selection (settings/models.json), as ark_film_models.py select writes it.
+        self.selection = self.write("settings/models.json", json.dumps({"schema": "arkcli-film.models.v1", "models": {
+            "video": {"default": "model-test", "allowed": ["model-test", "ep-test"]},
+            "tts": {"default": "doubao-seed-tts-2.0", "allowed": ["doubao-seed-tts-2.0"]}}}))
         self.refresh()
 
     def write(self, relative, data):
@@ -110,6 +114,21 @@ class PreflightTests(unittest.TestCase):
                 mock.patch.object(film, "run_cli", side_effect=AssertionError("CLI forbidden")):
             self.assertTrue(preflight.check_project(self.root, [self.shot], film=film)["ok"])
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
+
+    def test_only_a_video_model_the_user_selected_passes(self):
+        self.assertTrue(self.check()["ok"], self.check())
+        self.body["model"] = "doubao-seedance-2-6-261215"
+        self.refresh()
+        errors = [item for item in self.check()["issues"] if item["level"] == "error"]
+        self.assertEqual([item["code"] for item in errors], ["model_selection"])  # reported once, not again as an invalid request
+        self.assertIn("is not among the video models the user selected (model-test, ep-test)", errors[0]["message"])
+        self.selection.unlink()
+        self.assertEqual(self.codes(), {"model_selection"})
+        self.selection.write_bytes(b"{broken")
+        self.assertEqual(self.codes(), {"model_selection"})
+        film = preflight.load_sibling("ark_film_generate")
+        with mock.patch.object(film, "check_model_selection", None):  # an executor copied from an older skill version
+            self.assertIn("script_version", {item["code"] for item in preflight.check_project(self.root, [self.shot], film=film)["issues"]})
 
     def test_asset_duplicates_and_missing_ids(self):
         self.write("assets/props.md", "## C01 同名ID\n")
@@ -393,14 +412,18 @@ class PreflightTests(unittest.TestCase):
         self.audio()
         scripts = self.root / "scripts"
         scripts.mkdir()
-        for name in ("ark_film_preflight.py", "ark_film_generate.py", "ark_film_voice.py"):
+        for name in ("ark_film_preflight.py", "ark_film_generate.py", "ark_film_voice.py", "ark_film_models.py"):
             shutil.copy2(SCRIPTS / name, scripts / name)
         before = {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()}
-        result = subprocess.run([sys.executable, "-X", "utf8", str(scripts / "ark_film_preflight.py"),
-                                 str(self.root), "--shot", str(self.shot), "--json"],
-                                capture_output=True, encoding="utf-8", timeout=20)
-        self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
-        self.assertTrue(json.loads(result.stdout)["ok"])
+        root = str(self.root)
+        runs = [([str(scripts / "ark_film_preflight.py"), root, "--shot", str(self.shot), "--json"], None),
+                ([str(scripts / "ark_film_models.py"), "show", "--project-root", root], "视频：默认 `model-test`"),
+                ([str(scripts / "ark_film_voice.py"), "--character", "林云舟", "--speaker", "test", "--text", "你好",
+                  "--project-root", root], '"model": "doubao-seed-tts-2.0"')]
+        for arguments, expected in runs:
+            result = subprocess.run([sys.executable, "-X", "utf8"] + arguments, capture_output=True, encoding="utf-8", timeout=20)
+            self.assertEqual(result.returncode, 0, result.stderr + result.stdout)
+            self.assertTrue(json.loads(result.stdout)["ok"] if expected is None else expected in result.stdout)
         self.assertEqual(before, {str(p.relative_to(self.root)): p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
 
     def test_current_storyboard_template_can_be_completed(self):

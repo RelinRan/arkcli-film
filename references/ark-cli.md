@@ -13,7 +13,7 @@
 
 按 arkcli-shared 的认证规则进行只读 `arkcli auth status`；然后查询公共模型目录和当前身份 resources，分别核对图片、视频与语音，记录版本、日期、分页和查询范围。资源查询失败不能宣称开通或未开通。不得通过启用、购买、部署、profile 切换来“查清”。
 
-默认模型选择意图为 Doubao-Seedream-5.5 与 Doubao-Seedance-2.5-flash；角色样音默认用 `doubao-seed-tts-2.0`。只使用本次查询返回的真实完整模型 ID 或已分配 Endpoint ID。展示名、模型族、调用 ID 不能互相替代；公共模型存在不等于本账号有权限。模型不可用时列出当前账号候选，未经用户决定不换模型。
+模型没有内置默认值：视频、图片、TTS 都由用户从“Ark 官方支持且当前身份已开通”的清单中选择，用 `scripts/ark_film_models.py list` 生成清单、`select` 记录到项目（见 [models.md](models.md)）。请求只使用清单“可选”组里的真实完整模型 ID、接入点 ID 或 TTS 调用 ID。展示名、模型族、调用 ID 不能互相替代；公共模型存在不等于本账号有权限。模型不可用时报告清单，未经用户决定不换模型。
 
 ## `+gen` 的素材与参数（1.0.50 实测）
 
@@ -22,11 +22,11 @@
 - `--` 之后的参数全部是位置参数（提示词），flag 必须放在 `--` 之前。
 - 视频的其他顶层字段用 `--extra-body '<JSON>'` 合并；图片任务会忽略 `--extra-body`，只认 `--size`、`--output-format`、`--response-format`、`--seed`、`--guidance-scale`、`--watermark` 等 flag。
 - `--save-to=<目录>` 指定下载目录，`--save-to=""` 关闭自动下载；agent 调用一律加 `--no-open`。
-- `--model`：Agent Plan profile 用套餐内的模型 ID 或别名；Platform / Coding Plan profile 用已部署的 `ep-*` 接入点 ID。`--dry-run` 是客户端预览（零网络），不校验模型与账号权限。
+- `--model`：Agent Plan profile 用套餐内的模型 ID 或别名；Platform / Coding Plan profile 用开通后的模型 ID 或已部署的 `ep-*` 接入点 ID（1.0.50 的客户端预览两种都接受）。取值必须是项目 `settings/models.json` 记录的允许值。`--dry-run` 是客户端预览（零网络），不校验模型与账号权限。
 
 ## 语音合成（TTS）
 
-`arkcli +gen --modality audio "<文本>" --speaker <音色ID> --save-to <目录> --no-open --format json` 面向 Agent Plan 个人版/企业版（profile `agent-plan` / `agent-plan-team`）。默认模型 `doubao-seed-tts-2.0`，输出 mp3 / 24000 Hz；`--output-format` 只有 mp3、pcm、ogg_opus。本 skill 用 `scripts/ark_film_voice.py` 包装这条命令生成角色样音并登记 `tones/tones.md`，规则见 [tts.md](tts.md)。当前身份没有 Agent Plan 时的备选来源（方舟音频生成模型 Seed-Audio 1.5）也见该文件。
+`arkcli +gen --modality audio "<文本>" --speaker <音色ID> --save-to <目录> --no-open --format json` 面向 Agent Plan 个人版/企业版（profile `agent-plan` / `agent-plan-team`）。1.0.50 只接受模型 `doubao-seed-tts-2.0`（别名 `seed-tts-2.0`），用哪个模型仍由用户从清单中选择并记录；输出 mp3 / 24000 Hz；`--output-format` 只有 mp3、pcm、ogg_opus。本 skill 用 `scripts/ark_film_voice.py` 包装这条命令生成角色样音并登记 `tones/tones.md`，规则见 [tts.md](tts.md)。当前身份没有 Agent Plan 时的备选来源（方舟音频生成模型 Seed-Audio 1.5）也见该文件。
 
 ## Windows
 

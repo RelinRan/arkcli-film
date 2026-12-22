@@ -7,6 +7,9 @@ Modes (real synthesis always needs the user's authorization for that specific ca
   --confirm   real synthesis. The sample is saved as <project>/tones/<character>.mp3 and the
               binding row is upserted in <project>/tones/tones.md; replaced files are backed up
               under <project>/back/tones/ first.
+
+The TTS model is never a built-in default: --model, or else the tts choice recorded in
+<project>/settings/models.json by ark_film_models.py select, and it must be one of the recorded choices.
 """
 import argparse
 import importlib.util
@@ -21,7 +24,6 @@ from datetime import datetime
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-DEFAULT_MODEL = "doubao-seed-tts-2.0"
 SAMPLE_RATES_ALLOWED = ("8000", "16000", "22050", "24000", "32000", "44100", "48000")
 # Seedance 2.5 accepts one reference-audio segment of [2, 30] seconds (official snapshot,
 # references/official/create-video-generation-task-api.md). Re-verify before submitting a video.
@@ -51,9 +53,10 @@ class VoiceError(RuntimeError):
 
 def load_runner():
     """The arkcli transport lives in the sibling runner; both keep their file names inside a project."""
-    spec = importlib.util.spec_from_file_location("ark_film_generate", HERE / "ark_film_generate.py")
+    source = HERE / "ark_film_generate.py"
+    spec = importlib.util.spec_from_file_location("ark_film_generate", source)
     module = importlib.util.module_from_spec(spec)
-    spec.loader.exec_module(module)
+    exec(compile(spec.loader.get_source("ark_film_generate"), str(source), "exec"), module.__dict__)  # no __pycache__ in the project
     return module
 
 
@@ -134,7 +137,18 @@ def build_argv(plan, save_to, dry_run):
     return argv + ["--", plan["text"]]
 
 
-def plan_from_args(args, project):
+def selected_tts_model(film, project):
+    """The TTS model the user selected for this project, or None before a selection exists."""
+    try:
+        selection = film.load_model_selection(project)
+    except film.ModelNotSelected as exc:
+        raise VoiceError(str(exc)) from exc
+    entry = selection.get("models", {}).get("tts") if selection else None
+    model = entry.get("default") if isinstance(entry, dict) else None
+    return model if isinstance(model, str) and model else None
+
+
+def plan_from_args(args, project, film):
     if args.text_file is not None and not Path(args.text_file).is_file():
         raise VoiceError(f"text file not found: {args.text_file}")
     raw_text = args.text if args.text is not None else Path(args.text_file).read_text(encoding="utf-8-sig")
@@ -145,10 +159,17 @@ def plan_from_args(args, project):
         raise VoiceError('the text, the character name and voice_spec cannot contain "|" (tones.md is a Markdown table)')
     if args.speaker and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", args.speaker):
         raise VoiceError(f"unsupported speaker ID: {args.speaker!r}")
-    if args.model and not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", args.model):
-        raise VoiceError(f"unsupported model name: {args.model!r}")
-    if args.profile and not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", args.profile):
-        raise VoiceError(f"unsupported --profile name: {args.profile!r}")
+    model = args.model or selected_tts_model(film, project)
+    if model is None:
+        raise VoiceError("no TTS model was given and the project has no selected tts model; " + film.selection_hint())
+    if not re.fullmatch(r"[A-Za-z0-9_.-]{1,80}", model):
+        raise VoiceError(f"unsupported model name: {model!r}")
+    try:
+        profile = film.check_model_selection(project, "tts", model, args.profile)
+    except film.ModelNotSelected as exc:
+        raise VoiceError(str(exc)) from exc
+    if profile and not re.fullmatch(r"[A-Za-z0-9_.-]{1,64}", profile):
+        raise VoiceError(f"unsupported --profile name: {profile!r}")
     for label, value in (("speech-rate", args.speech_rate), ("loudness-rate", args.loudness_rate)):
         if value is not None and not -50 <= value <= 100:
             raise VoiceError(f"--{label} must be between -50 and 100")
@@ -168,8 +189,8 @@ def plan_from_args(args, project):
     return {
         "character": args.character,
         "speaker": args.speaker,
-        "model": args.model or DEFAULT_MODEL,
-        "profile": args.profile,
+        "model": model,
+        "profile": profile,
         "text": text,
         "speech_rate": args.speech_rate,
         "loudness_rate": args.loudness_rate,
@@ -369,8 +390,8 @@ def main(argv=None):
     parser.add_argument("--voice-spec", help="stable voice description used verbatim in prompts (kept from tones.md when omitted)")
     parser.add_argument("--out-name", help="file stem of the sample when it differs from the character name, e.g. 林云舟-激动")
     parser.add_argument("--project-root", type=Path)
-    parser.add_argument("--profile", help="arkcli profile used for this call only (agent-plan or agent-plan-team)")
-    parser.add_argument("--model", help=f"TTS model (default {DEFAULT_MODEL})")
+    parser.add_argument("--profile", help="arkcli profile used for this call only; the recorded tts choice already belongs to the profile it was verified on, which is applied automatically and cannot be overridden")
+    parser.add_argument("--model", help="TTS model; defaults to the tts choice recorded in settings/models.json and must be one of them")
     parser.add_argument("--speech-rate", type=int, help="-50..100")
     parser.add_argument("--loudness-rate", type=int, help="-50..100")
     parser.add_argument("--emotion")
@@ -389,7 +410,7 @@ def main(argv=None):
         parser.error('--note cannot contain "|"')
     try:
         project = film.locate_project(args.project_root, Path.cwd(), None)
-        plan = plan_from_args(args, project)
+        plan = plan_from_args(args, project, film)
         summary = {
             "mode": "dry-run" if args.dry_run else ("confirm" if args.confirm else "offline-preview"),
             "character": plan["character"], "speaker_id": plan["speaker"], "model": plan["model"], "profile": plan["profile"],

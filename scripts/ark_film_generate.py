@@ -50,6 +50,8 @@ GEN_INPUT_EXTENSIONS = {
     "video_url": ("mp4", "mov"),
     "audio_url": ("mp3", "wav"),
 }
+# The user's model choices, written by ark_film_models.py select and read by every execution path.
+MODEL_SELECTION_FILE = Path("settings") / "models.json"
 CLI_TIMEOUT_SECONDS = 900  # a hung arkcli must not block the caller forever
 # Records section of an image/video Markdown. Projects made earlier named it "## Ark 生成记录"; both are read,
 # and the executor writes the current name.
@@ -78,6 +80,10 @@ ASSET_RECORD_SKELETON = re.compile(
 
 class NotSubmitted(RuntimeError):
     """The request provably never reached Ark: local check, start failure or client-side rejection."""
+
+
+class ModelNotSelected(NotSubmitted):
+    """The request's model is not one the user selected from Ark's supported, activated models."""
 
 
 class CliFailure(RuntimeError):
@@ -1224,6 +1230,74 @@ def classify_media_ref(url, project):
     return "local", path
 
 
+def model_selection_path(project):
+    return Path(project) / MODEL_SELECTION_FILE
+
+
+def selection_hint():
+    return ("show `python scripts/ark_film_models.py list` to the user, then record their choice with "
+            "`python scripts/ark_film_models.py select`")
+
+
+def load_model_selection(project):
+    """The recorded choices of settings/models.json, or None before the first select."""
+    path = model_selection_path(project)
+    try:
+        raw = path.read_bytes()
+    except FileNotFoundError:
+        return None
+    except OSError as exc:
+        raise ModelNotSelected(f"model selection {path} cannot be read; fix it or run ark_film_models.py select again: {exc}") from exc
+    try:
+        data = json.loads(raw.decode("utf-8-sig"))
+    except (ValueError, UnicodeDecodeError) as exc:
+        raise ModelNotSelected(f"model selection {path} is not valid UTF-8 JSON; run ark_film_models.py select again: {exc}") from exc
+    if not isinstance(data, dict) or not isinstance(data.get("models"), dict):
+        raise ModelNotSelected(f"model selection {path} has no models object; run ark_film_models.py select again")
+    return data
+
+
+def check_model_selection(project, kind, model, profile=None):
+    """Refuse a model the user has not selected for `kind` (video, image or tts); return the profile it runs on.
+
+    The choice is recorded per project from Ark's catalog and the account's activation state; without it
+    nothing is planned, previewed or submitted, so no hardcoded or guessed default model reaches Ark.
+    A choice is verified on one profile, so it runs there: that profile is applied even when the caller
+    named none, and another explicit profile is refused instead of sending the request to another account.
+    """
+    selection = load_model_selection(project)
+    if selection is None:
+        raise ModelNotSelected(f"no {kind} model has been selected for this project ({model_selection_path(project)}); "
+                               + selection_hint())
+    entry = selection["models"].get(kind)
+    allowed = entry.get("allowed") if isinstance(entry, dict) else None
+    if not isinstance(allowed, list) or not allowed or not all(isinstance(item, str) and item for item in allowed):
+        raise ModelNotSelected(f"no {kind} model has been selected for this project ({model_selection_path(project)}); "
+                               + selection_hint())
+    if model not in allowed:
+        raise ModelNotSelected(
+            f"model {model!r} is not among the {kind} models the user selected ({', '.join(allowed)}); " + selection_hint())
+    choices = entry.get("choices") if isinstance(entry.get("choices"), dict) else {}
+    chosen = choices.get(model) if isinstance(choices.get(model), dict) else {}
+    recorded = chosen.get("profile") if isinstance(chosen.get("profile"), str) and chosen.get("profile") else None
+    if profile and recorded and profile != recorded:
+        raise ModelNotSelected(
+            f"model {model!r} was selected on profile {recorded!r}, not {profile!r}: pass no --profile or --profile {recorded}, "
+            "or run ark_film_models.py list and select again for the other profile")
+    return recorded or profile
+
+
+def save_model_selection(project, selection):
+    """Write settings/models.json; an earlier selection is copied to <project>/back/ first."""
+    path = model_selection_path(project)
+    content = json.dumps(selection, ensure_ascii=False, indent=2) + "\n"
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with path_write_lock(path):
+        backup = backup_existing(path, project)
+        atomic_write(path, content, lock_held=True)
+    return backup
+
+
 def _gen_reference(role, kind, value):
     reference = "@" + str(value).replace("\\", "/") if kind == "local" else str(value)
     return f"{role}:{reference}" if role else reference
@@ -1319,11 +1393,12 @@ def plan_request(body, kind, project, inline_local=False, dry_run=False, profile
            --extra-body (video) or the matching image flags.
     """
     model = body["model"]
+    profile = check_model_selection(project, kind, model, profile)
     raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
     refs = list(media_refs(body, kind))
     kinds = [classify_media_ref(url, project)[0] for _, _, url in refs]
     limit = command_line_limit("exe")
-    plan = {"route": "api", "local": [], "model": model, "raw_length": len(raw), "command_limit": limit}
+    plan = {"route": "api", "local": [], "model": model, "profile": profile, "raw_length": len(raw), "command_limit": limit}
     gen = None
     if any(ref_kind in ("local", "tos") for ref_kind in kinds):
         gen = _plan_video_gen(body, project, refs) if kind == "video" else _plan_image_gen(body, project, refs)
@@ -1428,7 +1503,7 @@ def main():
     parser.add_argument("--abandon-record", metavar="RECORD_ID", help="mark a stuck record as abandoned after confirming in Ark that nothing needs tracking")
     parser.add_argument("--note", help="reason stored with --abandon-record")
     parser.add_argument("--inline-local", action="store_true", help="(+gen route, image only) inline local reference images as base64 instead of uploading them to TOS")
-    parser.add_argument("--profile", help="arkcli profile used for this call only")
+    parser.add_argument("--profile", help="arkcli profile used for this call only; a recorded choice already belongs to the profile it was verified on, which is applied automatically and cannot be overridden")
     args = parser.parse_args()
     if not args.record_md and not args.request_json:
         parser.error("request_json or --record-md is required")
@@ -1671,7 +1746,7 @@ def main():
                 "project_root": str(project),
                 "output_dir": str((project / "video") if args.kind == "video" else request_path.parent),
                 "route": plan["route"],
-                "profile": args.profile,
+                "profile": plan.get("profile"),
                 "local_assets": plan["local"],
                 "request": body,
                 "response": None,
@@ -1751,6 +1826,8 @@ def main():
 def describe_route(plan, project, stream=None):
     """Print how the request reaches arkcli; local files are the ones arkcli uploads to TOS."""
     lines = [f"route={plan['route']} model={plan['model']} project_root={project}"]
+    if plan.get("profile"):
+        lines.append(f"profile={plan['profile']} (the profile this model was selected on; passed to arkcli for this call only)")
     if plan["route"] == "api":
         lines.append(f"route detail: arkcli api passes the JSON body as-is ({plan['command_length']} of {plan['command_limit']} "
                      "command-line characters); media sources must be URLs.")

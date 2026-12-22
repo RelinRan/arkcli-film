@@ -15,7 +15,7 @@
 
 ```json
 {
-  "model": "[当期可调用的 Seedream 模型 ID 或接入点 ID]",
+  "model": "[当期由用户为项目选定的 Seedream 调用 ID，见 settings/models.json]",
   "prompt": "[与上方提示词正文逐字一致，不带字段前缀]",
   "size": "1.5K",
   "output_format": "png",

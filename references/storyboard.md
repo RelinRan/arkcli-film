@@ -75,7 +75,7 @@
 - **接力**：同场景连续镜头按任务类型选择接力方式。接力帧 `@reference/relay/<上一镜镜号>-L.png` 在上一镜视频验收后才存在：分镜阶段在镜头设计里写明“接力：接 EP001-S001-001 尾帧”，请求 JSON 里先放好该素材项并标为待回填，资产绑定表同步登记这一行；提交本镜前等上一镜验收通过，再核对路径与画面。若本镜加入参考音频而走全模态参考模式，不得同时把尾帧设为 `first_frame`/`last_frame`：将已验收尾帧作为普通 `reference_image`，按它在图片素材中的实际序号提示“首帧为图片N”；记录这种方式的首帧一致性弱于 `first_frame`，并在结果中重点验收。若首帧严格一致性优先，走 `first_frame`/首尾帧模式且不加入参考音频；该镜的对白配音需另行安排，当前样音脚本只制作音色样本，不生成全量对白音轨。无对白镜头不添加 `reference_audio`。尾帧未生成/未验收则本镜不得提交；异地/时间跳跃说明原因。
 - 头颈肩躯干活动自然，转身先转肩身；说话人、视线、朝向和口型逐句绑定。多人外观、站位、服装、动作及道具归属清楚，听者不替说话人动嘴。
 - 避免多手多脚、无动机倒退走/跑，以及无关物件凭空出现或消失；若剧情确需反向移动，明确人物面向、移动方向、起终位置和动作原因。
-- **角色固定样音与台账**：每个有台词的角色在 `$项目文件/tones/角色名.mp3` 保存固定样音，按角色属性用 `scripts/ark_film_voice.py`（Ark TTS）生成，流程见 [tts.md](tts.md)；当前身份没有 Agent Plan 语音套餐时，先检查 Seed-Audio 1.5 备选。两条路径都不可用才停止报告，不猜模型或回退外部服务。全片适用镜头复用同一个文件，不按镜头重新生成。`tones/tones.md` 用 `character | speaker_id | voice_spec | tone_path | note (source/version/confirmation)` 表登记角色、生成 speaker、稳定音色描述、项目相对音频路径和来源/版本/确认备注；所有提示词的音色描述须与 `voice_spec` 一致，`note` 不拼入提示词或 Ark 请求。仅用户确认换音色时更新基准。情绪跨度大的戏可由用户确认增加少量按状态区分的可复用样音，仍须在台账单独登记且不得按镜头生成。音频参考可能把样音台词内容也带入生成；选用无剧情信息的短样音，并在提示词写“只参考音频N的音色，不参考其内容和台词”。
+- **角色固定样音与台账**：每个有台词的角色在 `$项目文件/tones/角色名.mp3` 保存固定样音，按角色属性用 `scripts/ark_film_voice.py`（Ark TTS）生成，流程见 [tts.md](tts.md)；语音模型取用户为项目选定的 TTS 调用 ID（见 [models.md](models.md)），清单里没有可选的语音模型时（例如没有 Agent Plan 语音套餐）先检查 Seed-Audio 1.5 备选。两条路径都不可用才停止报告，不猜模型或回退外部服务。全片适用镜头复用同一个文件，不按镜头重新生成。`tones/tones.md` 用 `character | speaker_id | voice_spec | tone_path | note (source/version/confirmation)` 表登记角色、生成 speaker、稳定音色描述、项目相对音频路径和来源/版本/确认备注；所有提示词的音色描述须与 `voice_spec` 一致，`note` 不拼入提示词或 Ark 请求。仅用户确认换音色时更新基准。情绪跨度大的戏可由用户确认增加少量按状态区分的可复用样音，仍须在台账单独登记且不得按镜头生成。音频参考可能把样音台词内容也带入生成；选用无剧情信息的短样音，并在提示词写“只参考音频N的音色，不参考其内容和台词”。
 - 逐句核对生僻字、多音字、复杂字读音，在独立发音辅助资料注明拼音/声调或语义安全的同音方案，不把注音额外朗读。
 - **音频参考请求与绑定**：仅在当前选定模型/API schema 支持时，在 `content` 中按内容顺序加入 `reference_audio` 内容项（写法见下节）；提交前核对样音已试听确认，且格式、时长、数量和大小符合限制（请求体总大小也不得超 API 限制）。提示词音频编号按 `content` 顺序逐项核对。单人台词逐句写明“角色名使用音频N的音色说”；多人对话为每个角色传其台账中对应的样音，并逐句明确角色与音频编号，不能让模型自行匹配。例如：“林云舟全程使用音频1的音色说话：{voice_spec}。只参考音频1的音色，不参考其内容和台词。台词由林云舟说出：「……」。”所有 `voice_spec` 原文与 `tones.md` 完全一致。
 - 分镜中的提示词字段按模型标注：Seedream 内容以 `[SEEDREAM]提示词：` 开头，Seedance 内容以 `[SEEDANCE]提示词：` 开头，与剧本、assets 的标记保持一致。
@@ -84,7 +84,7 @@
 - 提示词优化工具产出的建议须核实角色、剧情、参考图归属和镜头约束。生成前检查前后镜和时长，记录文本检查与待媒体验收项。
 - 每镜提交前按 [generation.md](generation.md) 做生成命中率预检：目标结果、素材映射、连续性、动作时间线、摄影/声音、schema 与政策均通过后才提交；复杂镜头可在支持且获授权时用 Seedance 2.5 Draft 先验证。
 
-按当前型号查阅 `references/official/seedance-2-5-prompt-guide.md`、`seedance-2-5.md` 和 `create-video-generation-task-api.md`。每次调用前依据实际 model ID/endpoint 查当前 Ark 官方说明和 CLI schema，并把来源与核验日期记入该次预检；当前默认意图是 2.5-flash，不能当成已确认的实际型号。没有当次可读取的官方文档正文和 schema 时，不得声称具体音频数量、时长、格式或大小限制已核验；离线快照只作为检索线索。
+按当前型号查阅 `references/official/seedance-2-5-prompt-guide.md`、`seedance-2-5.md` 和 `create-video-generation-task-api.md`。每次调用前依据实际 model ID/endpoint 查当前 Ark 官方说明和 CLI schema，并把来源与核验日期记入该次预检。实际型号以用户为项目选定的视频模型为准（`settings/models.json`，见 [models.md](models.md)），没有默认型号；本地快照按 Seedance 2.5 整理，选用其他版本时先取回该版本的官方文档。没有当次可读取的官方文档正文和 schema 时，不得声称具体音频数量、时长、格式或大小限制已核验；离线快照只作为检索线索。
 
 ## 素材引用与请求 JSON
 
@@ -106,7 +106,7 @@
 
 ```json
 {
-  "model": "<当期可调用的 Seedance 模型 ID 或接入点 ID>",
+  "model": "<用户为项目选定的 Seedance 调用 ID（settings/models.json 的允许值）>",
   "content": [
     { "type": "text", "text": "图片1是林云舟的外观基准……林云舟全程使用音频1的音色说话：……" },
     { "type": "image_url", "image_url": { "url": "@reference/characters/C01.png" }, "role": "reference_image" },

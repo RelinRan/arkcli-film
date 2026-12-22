@@ -70,7 +70,9 @@ Seedance 音频/视频/图片数量、格式、单段时长、总时长、文件
 
 ## 执行器用法
 
-通用图片/视频执行器为 `scripts/ark_film_generate.py`，与 `ark_film_preflight.py`、`ark_film_voice.py` 一起复制到项目 `scripts/`（保持原文件名）后以请求 Markdown 为输入。
+通用图片/视频执行器为 `scripts/ark_film_generate.py`，与 `ark_film_preflight.py`、`ark_film_voice.py`、`ark_film_models.py` 一起复制到项目 `scripts/`（保持原文件名）后以请求 Markdown 为输入。
+
+请求 JSON 的 `model` 没有内置默认值：它必须是用户从 Ark 官方支持且当前身份已开通的模型中为该项目选过的调用 ID，由 `ark_film_models.py list` 列出、`select` 记录在 `settings/models.json`（见 [models.md](models.md)）。离线预览、`--dry-run` 和 `--confirm` 都先核对这一点，不在允许值里就不调用 arkcli、不写记录。
 
 新视频提交前自动执行当前镜头的项目预检。缺项时不调用 Ark、不写记录，续查与续下载不受此检查阻挡。全项目扫描、单镜检查、自定义目录与人工核验边界见 [preflight.md](preflight.md)。
 
@@ -87,7 +89,7 @@ Seedance 音频/视频/图片数量、格式、单段时长、总时长、文件
 - `--kind image|video`：请求类型；离线预览时可省略，由请求形状推断。`--project-root` 指定项目根目录（默认从请求文件所在位置向上探测含 `assets/`、`screenplay/`、`storyboard/` 等的目录）。
 - `--dry-run` 由 arkcli 校验参数并返回客户端预览（`dry_run: true`），零网络、不写记录；它不校验模型与账号权限，通过不代表能真实提交。
 - `--confirm` 同时授权：提交这一次生成、把请求引用的本地素材上传到账号的 TOS、轮询任务、下载结果到项目目录。提交前先确认模型 ID、费用/数量、引用素材、提示词、输出位置及 JSON 字段。
-- `--profile <名称>` 让本次提交和后续轮询使用同一身份，不改默认 profile。显式指定的名称会写入生成记录，恢复任务时默认沿用该名称，也可用本次的 `--profile` 覆盖。旧记录没有保存身份时，恢复前按原提交身份显式指定。
+- `--profile <名称>` 让本次提交和后续轮询使用同一身份，不改默认 profile。模型是记录过的选择时，它固定在核验所选的 profile 上：执行器自动带上该 profile，显式传入别的名称会被拒绝，不会落到另一个账号或另一种计费上。实际使用的名称会写入生成记录，恢复任务时默认沿用该名称，也可用本次的 `--profile` 覆盖。旧记录没有保存身份时，恢复前按原提交身份显式指定。
 - `--inline-local`：仅图片的 `+gen` 路由可用，把本地参考图改为 base64 内联而不上传 TOS；视频和音频不能内联。
 - `--regenerate`：相同请求已完成时执行器拒绝重复提交；确需再次付费生成必须显式加该开关。
 - 退出码 0 表示生成已完成、预览通过或 `--abandon-record` 成功关闭记录。退出码 1 表示执行失败，包括 Ark 失败或取消、下载失败、未提交及记录错误。退出码 2 表示任务待完成、轮询等待结束或 argparse 拒绝命令行参数，因此还须结合输出和记录状态判断。`--attach-task` 绑定后立即查询一次，按查询结果返回退出码。新任务轮询最长约 30 分钟，每 15 秒查询一次。
@@ -109,7 +111,7 @@ Seedance 音频/视频/图片数量、格式、单段时长、总时长、文件
 - `+gen` 路由要求 `content` 里恰好一个 `text` 项（完整提示词），其余为 `image_url` / `video_url` / `audio_url` 项，按 `content` 中的先后顺序上传，每个素材项写明 `role`（只有单图首帧任务可省略）；提示词里的“图片N”“音频N”按同类素材在该顺序中的序号编号。
 - 执行器在 `+gen` 路由上拒绝提交的情形：本地文件不存在或解析符号链接后位于项目根目录外；扩展名与素材项类型不符（`+gen` 按扩展名区分图片/视频/音频，不认识的格式会被它静默丢弃）；`@路径` 与 `data:` / `asset://` 混用；一条请求里出现两个文本项；图片请求带有 `+gen` 没有对应 flag 的字段（如 `background`）——这类请求需把参考图放到 HTTPS 地址后走 raw API，由 Ark 校验。
 - 上传需要账号已开通 TOS。未开通时 arkcli 在上传前失败并返回 `tos_not_activated`，执行器记为 `not_submitted`；如实报告并停止，不改 role、不换模型、不用真实提交反复试错。
-- `+gen` 的 `--model`：Agent Plan profile 使用套餐内的图片/视频模型 ID 或别名（以 `arkcli resources list --modality image|video` 的返回为准）；Platform / Coding Plan profile 使用已部署的 `ep-*` 接入点 ID。
+- `+gen` 的 `--model`：Agent Plan profile 使用套餐内的图片/视频模型 ID 或别名（以 `arkcli resources list --modality image|video` 的返回为准）；Platform / Coding Plan profile 使用开通后的模型 ID 或已部署的 `ep-*` 接入点 ID。两种写法都必须是项目 `settings/models.json` 记录的允许值。
 - 真实上传与提交在本次修复中未实测（只允许预览）；首次真实使用时先用一个镜头核对上传、提交与落盘，再批量提交。
 
 ## 状态与恢复
@@ -140,7 +142,7 @@ Seedance 音频/视频/图片数量、格式、单段时长、总时长、文件
 - **Python 3.9+**（仅标准库；本机 3.9.25 验证）。
 - **输出编码**：脚本输出被管道或 Agent 捕获时一律用 UTF-8，中文路径、台账行和提示不会乱码；在交互式控制台里沿用控制台自己的编码。设置了 `PYTHONIOENCODING` 或 `PYTHONUTF8` 时以该设置为准。文件读写始终是 UTF-8，与系统代码页无关。
 - **Pillow**：仅在视频请求 `return_last_frame=true`、需要把返回的尾帧转成 PNG 时使用；缺少 Pillow 时执行器会拒绝这类请求。
-- **身份配置**由 arkcli 管理。图片/视频和样音脚本不会自动读取项目 `settings/*.json` 或导入其中的凭证，使用既有 arkcli 身份及显式 `--profile`。`settings/` 是用户维护的资料目录。
+- **身份配置**由 arkcli 管理。图片/视频和样音脚本不会自动读取项目 `settings/` 里的凭证，也不会导入它们，使用既有 arkcli 身份；脚本在这个目录里只读写一个文件：`ark_film_models.py select` 写入的模型选择 `settings/models.json`（只含调用 ID 和 profile 名称、类型，不含密钥）。`settings/` 的其余内容是用户维护的资料目录。
 - **arkcli**：1.0.50 实测。执行器使用的 raw Action（图片 `arkruntime.generate_images`、视频 `arkruntime.create_content_generation_task`、查询 `arkruntime.get_content_generation_task`）与 `+gen` 的 flag 都来自该版本；CLI 升级后先用 `arkcli --version`、`arkcli api --list`、`arkcli +gen --help` 和离线预览 / `--dry-run` 重新确认，名称或 flag 不一致时停止并报告，不猜测、不改用名称相近的 Action。不能从 Action 注册推断模型开通或账号权限。
 - **Windows**：执行器直接调用 shim 背后的 `arkcli-windows-*.exe`（`.cmd` shim 会把参数交给 cmd.exe，丢失 JSON 引号并重新解析 `| < > &`）。自动查找失败时，把环境变量 `ARKCLI_FILM_CLI` 指向该可执行文件。
 - 执行器按 arkcli-shared 协议自动带上调用归因环境变量（`ARKCLI_CALLER_TYPE=ai_agent`、`ARKCLI_CALLER_NAME`、`ARKCLI_SKILL_NAME=arkcli-film`、`ARKCLI_NO_UPDATE_NOTIFIER=1`）；在 Claude Code 之外运行时可预先设置 `ARKCLI_CALLER_NAME`（codex / opencode / openclaw / trae / cursor），否则记为 `unknown_agent`。

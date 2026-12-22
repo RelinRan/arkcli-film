@@ -56,7 +56,7 @@
 
 ```json
 {
-  "model": "[当期可调用的 Seedance 模型 ID 或接入点 ID]",
+  "model": "[当期由用户为项目选定的 Seedance 调用 ID，见 settings/models.json]",
   "content": [
     { "type": "text", "text": "[与上方提示词正文逐字一致，不带字段前缀]" },
     { "type": "image_url", "image_url": { "url": "@reference/characters/C01.png" }, "role": "reference_image" }

@@ -9,9 +9,9 @@
 ## 前置条件
 
 - **身份**：`arkcli +gen --modality audio` 面向 Agent Plan 个人版/企业版（profile `agent-plan` / `agent-plan-team`）。动手前用 `arkcli auth status` 只读核对当前 profile 与套餐状态；需要用另一个 profile 时用脚本的 `--profile`，它只作用于本次调用，不改默认 profile 或 Key。资源查询失败不能宣称开通或未开通，也不得通过购买、开通或切换默认 profile 来“查清”。
-- **模型**：默认 `doubao-seed-tts-2.0`（官方文档中资源 ID 为 `seed-tts-2.0`）。只使用官方文档列出且当前身份可调用的语音模型；不可用时报告候选，不猜模型 ID。
+- **模型**：没有内置默认值。先生成模型清单（`python scripts/ark_film_models.py list`），由用户在“可选”的语音模型中选定，再用 `select` 记录到项目 `settings/models.json`（见 [models.md](models.md)）。`ark_film_voice.py` 用 `--model` 指定，省略时用记录的语音默认值，两者都必须是记录过的调用 ID；arkcli 1.0.50 的 `+gen --modality audio` 只接受 `doubao-seed-tts-2.0`（官方文档中资源 ID 为 `seed-tts-2.0`）。清单里没有可选模型时如实报告，不猜模型 ID。
 - **授权**：语音/TTS 生成必须取得用户对这次音频生成的明确授权。图片/视频执行器的 `--confirm` 不等于 TTS 授权，编写提示词的授权也不等于媒体生成授权。
-- **都没有时**：当前身份没有可用套餐时，先看下文“备选来源”；两条路径都不可用就列为阻塞项并报告，不回退到外部语音服务，不伪造样音。
+- **都没有时**：清单的语音一栏没有可选模型时（未开通或未配置、手工两组），先看下文“备选来源”；两条路径都不可用就列为阻塞项并报告，不回退到外部语音服务，不伪造样音。
 
 ## 选择音色
 
@@ -65,8 +65,8 @@ python scripts/ark_film_voice.py ... --confirm
 | `--voice-spec` | 写入 `tones.md` 的稳定音色描述；省略时沿用该角色已有的描述，没有则写入占位提示，试听确认前必须补齐 |
 | `--out-name` | 样音文件基名与角色名不同时使用，如 `--out-name 林云舟-激动` |
 | `--project-root` | 项目根目录；省略时从当前目录向上探测（含 `assets/`、`screenplay/`、`storyboard/` 等的目录） |
-| `--profile` | 本次调用使用的 arkcli profile（`agent-plan` 或 `agent-plan-team`） |
-| `--model` | TTS 模型，默认 `doubao-seed-tts-2.0` |
+| `--profile` | 本次调用使用的 arkcli profile（`agent-plan` 或 `agent-plan-team`）；记录的语音选择已绑定 profile 时自动沿用，传入别的名称会被拒绝 |
+| `--model` | TTS 模型的调用 ID；省略时用 `settings/models.json` 记录的语音默认值。两者都必须是记录过的允许值 |
 | `--speech-rate` / `--loudness-rate` | 语速、音量，取值 -50～100 |
 | `--emotion` / `--additions` | 情绪及透传给 TTS 的其他参数（JSON 对象）；取值以当期 CLI 帮助和官方文档为准 |
 | `--sample-rate` | 采样率，默认 24000 |
@@ -85,17 +85,19 @@ python scripts/ark_film_voice.py ... --confirm
 
 ## 备选来源：方舟音频生成模型
 
-当前身份没有 Agent Plan 时，若账号开通了方舟的音频生成模型（如 Seed-Audio 1.5，模型 ID `doubao-seed-audio-1-5-261128`），也可以用它制作样音（官方快照 `references/official/seed-audio-1-5.md`）：
+模型清单（`ark_film_models.py list`）把方舟的音频生成模型（如 Seed-Audio 1.5，模型 ID `doubao-seed-audio-1-5-261128`）列在“手工”组时，说明账号已开通、但本机 arkcli 不能调用，可由用户按下面的方式制作样音（官方快照 `references/official/seed-audio-1-5.md`）；列在“未开通或未配置”组时先不可用，是否开通由用户决定：
 
 - **文生音频**：提示词写明说话人的性别、年龄感、音色、情绪、语速和台词原文；或
 - **引用固定音色**：在多模态参考生音频任务中以 `speaker://<SPEAKER_ID>` 引用预置音色，音色列表与 TTS 相同。
 - 请求里 `output_format` 设为 `mp3`，`watermark` 保持默认 `false`；生成的音频地址 24 小时内有效，需及时转存。
 
-这条路径走方舟平台的内容生成接口（`POST /api/v3/contents/generations`，平台 API Key），不属于 Agent Plan。本机 arkcli 1.0.50 的 Action 注册表里没有对应入口，`ark_film_voice.py` 不支持它：使用前先用 `arkcli api --list` 核对当期版本是否已有入口；没有时由用户在控制台或自行调用 API 生成，把 MP3 放到 `tones/<角色名>.mp3`，再按 [templates/tones.md](templates/tones.md) 手工登记，`speaker_id` 写实际使用的预置音色 ID 或在备注写明来源，不捏造 ID。
+这条路径走方舟平台的内容生成接口（`POST /api/v3/contents/generations`，平台 API Key），不属于 Agent Plan。本机 arkcli 1.0.50 的 `+gen --modality audio` 只接受 `doubao-seed-tts-2.0`，Action 注册表里也没有对应入口，`ark_film_voice.py` 不支持它：使用前先用 `arkcli api --list` 核对当期版本是否已有入口；没有时由用户在控制台或自行调用 API 生成，把 MP3 放到 `tones/<角色名>.mp3`，再按 [templates/tones.md](templates/tones.md) 手工登记，`speaker_id` 写实际使用的预置音色 ID 或在备注写明来源，不捏造 ID。
 
 ## arkcli 1.0.50 实测限制
 
-以下为 2026-12-19 对本机 1.0.50 `+gen --help` 与 `--dry-run` 的观察，CLI 升级后重新核对：
+以下为 2026-12-19 对本机 1.0.50 `+gen --help` 与 `--dry-run` 的观察（模型调用名于 2026-12-22 复核），CLI 升级后重新核对：
+
+- 模型：`--model` 只接受 `doubao-seed-tts-2.0`（别名 `seed-tts-2.0`）；`doubao-seed-tts-2-0`、`doubao-seed-tts-3.0`、`doubao-seed-audio-1-5-261128` 在客户端校验阶段即被拒绝（exit 2，`type: validation`），请求不会发出。
 
 - 调用形式：`arkcli +gen --modality audio "<文本>" --speaker <ID> --save-to <目录> --no-open --format json`；`--` 之后的参数都是位置参数，flag 必须放在它前面。
 - 输出：默认 mp3、24000 Hz，`--output-format` 只有 mp3 / pcm / ogg_opus，没有 wav；可调 `--speech-rate`、`--loudness-rate`、`--emotion`、`--emotion-scale`、`--additions`、`--sample-rate`、`--bit-rate`、`--timeout`；没有 `--pitch-rate`。
