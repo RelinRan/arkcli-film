@@ -2,7 +2,14 @@
 
 Use this workflow whenever writing, revising, or reviewing a storyboard or Seedance shot prompt. Camera choices must clarify story information, character relationships, action geography, and emotional change. Do not add movement merely for visual activity.
 
-This is the skill’s own directing workflow. Ark’s [Gallery production workflow](https://ark.volcengine.com/region:cn-beijing/docs/create-videos-with-literary-copyright) is a reference, not a required process. For prompt wording, camera direction, and generation limits, verify the official Ark docs for the exact selected Seedance model and task mode before finalizing the shot. See [storyboard.md](storyboard.md).
+This is the skill’s own directing workflow. For video prompts and camera language, consult Ark’s official documentation for the exact selected Seedance model, version, and task mode. Seedream documentation governs image prompts and image-generation capabilities. Verify each modality’s generation capabilities and limits against its exact model/version/task documentation and API schema. See [storyboard.md](storyboard.md).
+
+## Quality baseline: classical Hollywood continuity directing
+
+- Set the audience's point of view and information priority for each beat. Decide whose choice, reaction, or discovery the audience needs to see, and when.
+- Block the performance before placing the camera. Establish geography when needed, then choose the minimum coverage that makes the action and emotional turn readable. A wide shot can establish distance or power, an insert can reveal evidence, and a close-up should earn its place with a readable decision or reaction.
+- Motivate reframing, camera moves, and cuts with performance, information, action, or sound. Preserve the axis, eyelines, and action phase across cuts; break continuity deliberately only when the audience can still follow the scene or the disorientation is intended by the project.
+- Review the shot in sequence: what would the audience miss if this shot were removed, and does the next shot follow from the actual ending state? This is a creative quality baseline, not a mandatory shot list, an editing service, or a Seedance API rule.
 
 ## 1. Read the scene before choosing shots
 

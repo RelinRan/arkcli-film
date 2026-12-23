@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import io
 import json
@@ -104,6 +105,8 @@ class VoiceUnitTests(unittest.TestCase):
                 namespace(additions="[1,2]"), namespace(additions="{not json"), namespace(emotion="very happy!"),
                 namespace(text=None, text_file=Path(tempfile.gettempdir()) / "missing-voice-text.txt"),
                 namespace(profile="bad profile"), namespace(model="bad model"), namespace(model="doubao-seed-tts-3-0"),
+                namespace(character="multiple\nrows"), namespace(voice_spec="multiple\nrows"),
+                namespace(note="multiple\nrows"), namespace(note="已确认"), namespace(note="sha256=" + "0" * 64),
             ]
             for number, args in enumerate(cases):
                 with self.assertRaises(voice.VoiceError, msg=f"case {number}"):
@@ -165,9 +168,12 @@ class VoiceFlowTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
         self.addCleanup(self.temp.cleanup)
-        self.project = Path(self.temp.name) / "proj"
+        self.project = Path(self.temp.name).resolve() / "proj"
         (self.project / "assets").mkdir(parents=True)
         self.calls, self.staging = [], []
+        self.samples = self.project / "tones"
+        self.ledger = self.samples / "tones.md"
+        self.back = self.project / "back" / "tones"
         select_tts(self.project)
 
     def run_voice(self, argv, error=None, late_error=None, seconds=6.0, payload=None):
@@ -193,6 +199,35 @@ class VoiceFlowTests(unittest.TestCase):
                 redirect_stdout(output), redirect_stderr(errors):
             code = voice.main(argv)
         return code, output.getvalue(), errors.getvalue()
+
+    def synthesize(self, *, payload=None, during_call=None, **overrides):
+        args = namespace(**overrides)
+        built = plan(args, self.project)
+        output, errors = io.StringIO(), io.StringIO()
+        payload = mp3_stream(6) if payload is None else payload
+
+        def fake_run_cli(target, cli_argv, env):
+            self.calls.append(list(cli_argv))
+            save_to = Path(cli_argv[cli_argv.index("--save-to") + 1])
+            self.staging.append(save_to)
+            saved = save_to / "voice-synthetic.mp3"
+            saved.write_bytes(payload)
+            if during_call is not None:
+                during_call()
+            return {"local_path": str(saved)}
+
+        with mock.patch.object(film, "run_cli", side_effect=fake_run_cli), \
+                redirect_stdout(output), redirect_stderr(errors):
+            code = voice.synthesize(args, built, {}, film, {}, None, self.project)
+        self.assertEqual(code, 0)
+        return output.getvalue(), errors.getvalue()
+
+    def assert_recovery(self, error, expected, label="recovery"):
+        files = list(self.back.glob(f"*-{label}-*.mp3"))
+        self.assertEqual(len(files), 1)
+        self.assertEqual(files[0].read_bytes(), expected)
+        self.assertIn(str(files[0]), str(error))
+        self.assertFalse(self.staging[-1].exists())
 
     def confirm(self, *extra):
         return ["--character", "林云舟", "--speaker", "zh_male_example", "--text", TEXT,
@@ -242,6 +277,10 @@ class VoiceFlowTests(unittest.TestCase):
         self.assertIn("| 林云舟 | `zh_male_example` | " + SPEC + " | `tones/林云舟.mp3` | v1 · ", tones)
         self.assertIn("待试听 · 首次建角", tones)
         result = json.loads(output.split("\n}\n", 1)[0] + "\n}")
+        self.assertEqual(result["sha256"], hashlib.sha256(sample.read_bytes()).hexdigest())
+        self.assertEqual(tones.count("sha256="), 2)  # explanatory text and exactly one binding fingerprint
+        self.assertIn(f"sha256={result['sha256']} · 待试听", result["tones_row"])
+        self.assertNotIn("已确认", result["tones_row"])
         self.assertEqual((result["duration_s"], result["duration_ok"], result["version"]), (6.0, True, "v1"))
         self.assertEqual(result["log_id"], "log-1")
         self.assertEqual(result["backups"], [])
@@ -270,7 +309,12 @@ class VoiceFlowTests(unittest.TestCase):
         sample = self.project / "tones" / "林云舟.mp3"
         ledger = sample.with_name("tones.md")
         old_audio, old_ledger = sample.read_bytes(), ledger.read_bytes()
-        with mock.patch.object(film, "atomic_write", side_effect=OSError("ledger locked")):
+        replace = voice.os.replace
+        def fail_ledger(source, target):
+            if Path(target) == ledger:
+                raise OSError("ledger locked")
+            return replace(source, target)
+        with mock.patch.object(voice.os, "replace", side_effect=fail_ledger):
             code, _, errors = self.run_voice(self.confirm(), seconds=8.0)
         self.assertEqual(code, 1)
         self.assertIn("ledger locked", errors)
@@ -278,9 +322,10 @@ class VoiceFlowTests(unittest.TestCase):
         self.assertEqual(sample.read_bytes(), old_audio)
         self.assertEqual(ledger.read_bytes(), old_ledger)
         backups = self.project / "back" / "tones"
-        self.assertEqual([p.read_bytes() for p in backups.glob("林云舟-*.mp3")], [old_audio])
+        self.assertEqual([p.read_bytes() for p in backups.glob("林云舟-*.mp3") if "-recovery-" not in p.name], [old_audio])
         self.assertEqual([p.read_bytes() for p in backups.glob("tones-*.md")], [old_ledger])
         self.assertFalse(list(sample.parent.glob("*.tmp-*")))
+        self.assert_recovery(errors, mp3_stream(8.0))
 
     def test_first_ledger_failure_removes_unbound_sample(self):
         with mock.patch.object(voice, "write_tones_row", side_effect=OSError("ledger locked")):
@@ -290,7 +335,7 @@ class VoiceFlowTests(unittest.TestCase):
         self.assertFalse(list((self.project / "tones").iterdir()))
 
     def test_sample_install_failure_does_not_report_a_ledger_error(self):
-        with mock.patch.object(voice.os, "replace", side_effect=PermissionError("sample locked")), \
+        with mock.patch.object(voice, "install_sample", side_effect=PermissionError("sample locked")), \
                 mock.patch.object(voice, "write_tones_row") as write_row:
             code, _, errors = self.run_voice(self.confirm())
         self.assertEqual(code, 1)
@@ -298,6 +343,7 @@ class VoiceFlowTests(unittest.TestCase):
         self.assertIn("sample locked", errors)
         write_row.assert_not_called()
         self.assertFalse(list((self.project / "tones").iterdir()))
+        self.assert_recovery(errors, mp3_stream(6.0))
 
     def test_failed_sample_rollback_reports_recovery_path(self):
         self.assertEqual(self.run_voice(self.confirm())[0], 0)
@@ -308,11 +354,34 @@ class VoiceFlowTests(unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("sample rollback failed", errors)
         self.assertIn("disk full", errors)
-        backup = next((self.project / "back" / "tones").glob("林云舟-*.mp3"))
-        reported_backup = errors.rsplit(" and backup ", 1)[-1].strip()
-        self.assertTrue(backup.samefile(reported_backup))
+        backup = next(p for p in self.back.glob("林云舟-*.mp3") if "-recovery-" not in p.name)
+        self.assertIn(f" and backup {backup}", errors)
+        self.assert_recovery(errors, mp3_stream(8.0))
         self.assertEqual(backup.read_bytes(), mp3_stream(6.0))
         self.assertEqual(self.tones(), old_ledger)
+
+    def test_malformed_ledger_blocks_before_synthesis_even_without_enrollment(self):
+        tone_dir = self.project / "tones"
+        tone_dir.mkdir()
+        (tone_dir / "tones.md").write_text("# broken ledger\n", encoding="utf-8")
+        for flag in (False, True):
+            with self.subTest(no_ledger=flag), self.assertRaisesRegex(voice.VoiceError, "malformed tone ledger"):
+                self.synthesize(no_ledger=flag)
+        self.assertEqual(self.calls, [])
+
+    def test_unbound_alternate_does_not_reuse_a_confirmed_binding(self):
+        self.synthesize(voice_spec=SPEC)
+        sample = self.project / "tones" / "林云舟.mp3"
+        ledger = sample.with_name("tones.md")
+        ledger.write_text(self.tones().replace("· 待试听", "· 已确认"), encoding="utf-8")
+        approved = self.tones()
+        with self.assertRaisesRegex(voice.VoiceError, "tone path already bound"):
+            self.synthesize(no_ledger=True)
+        self.assertEqual(len(self.calls), 1)
+        output, _ = self.synthesize(no_ledger=True, out_name="林云舟-激动")
+        self.assertIn("原绑定不变", output)
+        self.assertEqual(self.tones(), approved)
+        self.assertTrue(sample.with_name("林云舟-激动.mp3").is_file())
 
     def test_failed_synthesis_leaves_the_project_untouched(self):
         code, _, errors = self.run_voice(self.confirm(), error=film.CliFailure("arkcli exit=1; type=error; voice not entitled"))

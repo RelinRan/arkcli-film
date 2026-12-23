@@ -31,7 +31,8 @@ START_RE = re.compile(r"<!-- ARKCLI_GENERATION:([0-9a-f-]+):START -->")
 STATE_START = "<!-- ARKCLI_EXECUTION_STATE:START -->"
 STATE_END = "<!-- ARKCLI_EXECUTION_STATE:END -->"
 # Ledger statuses after which a record no longer blocks new paid requests.
-TERMINAL_STATUSES = ("completed", "failed", "cancelled", "not_submitted", "abandoned")
+REMOTE_VIDEO_TERMINAL = ("failed", "cancelled", "expired")
+TERMINAL_STATUSES = ("completed", "partial", *REMOTE_VIDEO_TERMINAL, "not_submitted", "abandoned")
 PROJECT_SOURCE_DIRS = ("assets", "screenplay", "storyboard", "novel", "reference")  # any one of these marks the project root
 MEDIA_TYPES = ("image_url", "video_url", "audio_url")
 GEN_IMAGE_FLAGS = {
@@ -68,7 +69,8 @@ FRAME_SCAN = 200
 HEADING_LINE = re.compile(r"#{1,6}\s")
 # What the 状态 cell shows as JSON. The complete record (route, CLI arguments, uploaded files, paths) travels in
 # the row's machine-data comment, which recovery and duplicate protection read.
-VISIBLE_STATE = ("record_id", "request_sha256", "task_id", "status", "updated_at", "error", "saved_files")
+VISIBLE_STATE = ("record_id", "request_sha256", "task_id", "status", "updated_at", "error", "saved_files",
+                 "saved_file_sha256", "image_failed_indices")
 ASSET_RECORDS_START = "<!-- ARKCLI_ASSET_RECORDS:START -->"
 ASSET_RECORDS_END = "<!-- ARKCLI_ASSET_RECORDS:END -->"
 ASSET_SOURCE = re.compile(r"`([^`\n]+\.md)`\s*/\s*\[([^\]\n]+)\]")  # `assets/character.md` / [C01]
@@ -101,23 +103,47 @@ def json_hash(value):
     return hashlib.sha256(canonical.encode("utf-8")).hexdigest()
 
 
-JSON_BLOCK_RE = re.compile(r"[ \t]*```json[ \t]*\r?\n(.*?)[ \t]*\r?\n[ \t]*```", re.S)
-HEADING_RE = re.compile(r"^#{1,6}\s+(.*)$", re.M)
+def file_sha256(path):
+    """Fingerprint a specific local media revision without loading it all into memory."""
+    digest = hashlib.sha256()
+    with Path(path).open("rb") as stream:
+        for block in iter(lambda: stream.read(1024 * 1024), b""):
+            digest.update(block)
+    return digest.hexdigest()
 
 
-def _json_blocks(text):
-    """Return (heading title, parsed object) for every fenced ```json block holding an object."""
-    headings = [(match.start(), match.end(), match.group(1).strip()) for match in HEADING_RE.finditer(text)]
-    blocks = []
-    for block in JSON_BLOCK_RE.finditer(text):
-        try:
-            body = json.loads(block.group(1))
-        except ValueError:
+REQUEST_HEADING = re.compile(r"^##[ \t]+(?:请求 JSON|Request JSON)[ \t]*$", re.I)
+SECTION_BOUNDARY = re.compile(r"^#{1,2}[ \t]+")
+FENCE_LINE = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})([^\n]*)$")
+
+
+def current_request_blocks(text):
+    """Find the sole current section, ignoring headings inside examples and the ledger."""
+    sections, blocks, fence = [], None, None
+    for line in text.splitlines():
+        if fence:
+            char, width, capture, content = fence
+            if re.fullmatch(r"[ \t]{0,3}" + re.escape(char) + r"{" + str(width) + r",}[ \t]*", line):
+                if capture:
+                    blocks.append("\n".join(content))
+                fence = None
+            elif capture:
+                content.append(line)
             continue
-        if isinstance(body, dict):
-            title = next((item[2] for item in reversed(headings) if item[1] <= block.start()), "")
-            blocks.append((title, body))
-    return blocks
+        match = FENCE_LINE.match(line)
+        if match:
+            marker, language = match.groups()
+            fence = marker[0], len(marker), blocks is not None and language.strip().lower() == "json", []
+        elif LEDGER_HEADING_RE.fullmatch(line):
+            break
+        elif REQUEST_HEADING.fullmatch(line):
+            blocks = []
+            sections.append(blocks)
+        elif SECTION_BOUNDARY.match(line):
+            blocks = None
+    if len(sections) != 1 or len(sections[0]) != 1 or (fence and fence[2]):
+        raise ValueError("keep exactly one fenced json block in one current ## 请求 JSON section")
+    return sections[0][0]
 
 
 def body_kind(body):
@@ -131,51 +157,32 @@ def body_kind(body):
     return None
 
 
-def _pick(pool, path):
-    """Return the single body of a candidate pool; identical duplicates count as one."""
-    if not pool:
-        return None
-    if len(pool) > 1 and any(body != pool[0][1] for _, body in pool[1:]):
-        listed = "; ".join(f"'{title or '(no heading)'}'" for title, _ in pool)
-        raise ValueError(
-            f"ambiguous request JSON blocks in {path}: {listed}. Keep one ```json block under a heading "
-            "that mentions the request (e.g. '## 请求 JSON') and label examples with other headings or fences."
-        )
-    return pool[0][1]
+def unique_json_object(pairs):
+    value = {}
+    for key, item in pairs:
+        if key in value:
+            raise ValueError(f"duplicate JSON field: {key}")
+        value[key] = item
+    return value
 
 
-def request_from_markdown(path, kind=None):
-    """Extract the request body from a Markdown record.
-
-    Candidates are fenced ```json blocks holding an object. The body is chosen
-    from blocks under a heading that mentions the request (请求/request), then
-    anywhere else; when `kind` is given, blocks shaped like that kind win, and
-    blocks carrying a model ID win over those without. Several different
-    candidates in the winning group are an error instead of a silent guess.
-    """
-    text = Path(path).read_text(encoding="utf-8-sig")
-    blocks = _json_blocks(text)
-    if not blocks:
-        raise ValueError(f"no fenced ```json request block found in {path}")
-    under_request = [item for item in blocks if "请求" in item[0] or "request" in item[0].lower()]
-    chosen = None
-    if kind:
-        chosen = _pick([item for item in under_request if body_kind(item[1]) == kind], path)
-        if chosen is None:
-            chosen = _pick([item for item in blocks if body_kind(item[1]) == kind], path)
-    if chosen is None:
-        with_model = [item for item in under_request if isinstance(item[1].get("model"), str)]
-        chosen = _pick(with_model, path) or _pick(under_request, path)
-    if chosen is None:
-        chosen = _pick([item for item in blocks if isinstance(item[1].get("model"), str)], path) or blocks[0][1]
-    return chosen
+def request_from_markdown(path, kind=None, *, text=None):
+    """Parse only the current request. Never substitute another block on failure."""
+    if text is None:
+        text = Path(path).read_text(encoding="utf-8-sig")
+    body = json.loads(current_request_blocks(text), object_pairs_hook=unique_json_object)
+    if not isinstance(body, dict):
+        raise ValueError("the current request JSON must be an object")
+    if kind is not None and body_kind(body) != kind:
+        raise ValueError(f"the current request JSON does not match --kind {kind}")
+    return body
 
 
 def load_request_body(request_path, embedded_body):
     """Return the request body, preferring a body embedded in a Markdown record."""
     if embedded_body is not None:
         return embedded_body
-    return json.loads(Path(request_path).read_text(encoding="utf-8-sig"))
+    return json.loads(Path(request_path).read_text(encoding="utf-8-sig"), object_pairs_hook=unique_json_object)
 
 
 WATERMARK_WARNING = (
@@ -1043,31 +1050,82 @@ def download(url, dest, project=None):
     return atomic_write_bytes(dest, payload, project)
 
 
-def save_image_outputs(data, stem, folder, requested_format, entry=None, project=None):
-    saved = []
+def begin_outputs(entry):
+    entry["saved_files"] = []
+    entry["saved_file_sha256"] = {}
+
+
+def remember_output(entry, path, backup=None):
+    identity = file_sha256(path)
+    entry["saved_files"].append(str(path))
+    entry["saved_file_sha256"][str(path)] = identity
+    note_backup(entry, backup)
+
+
+def image_encoding(path):
+    with Path(path).open("rb") as stream:
+        prefix = stream.read(12)
+    if prefix.startswith(b"\x89PNG\r\n\x1a\n"):
+        return "png"
+    if prefix.startswith(b"\xff\xd8\xff"):
+        return "jpg"
+    if prefix[:4] == b"RIFF" and prefix[8:12] == b"WEBP":
+        return "webp"
+    raise RuntimeError("a returned image is not recognizable as PNG, JPEG or WebP")
+
+
+def save_image_outputs(data, stem, folder, entry=None, project=None):
     outputs = first_value(data, "data")
+    if entry is None:
+        entry = {}
+    begin_outputs(entry)
+    entry["image_failed_indices"] = []
     if not isinstance(outputs, list):
-        return saved
-    for obj in outputs:
-        if not isinstance(obj, dict):
+        return []
+    for index, obj in enumerate(outputs, 1):
+        if not isinstance(obj, dict) or obj.get("error") is not None:
+            entry["image_failed_indices"].append(index)
             continue
         raw, url = obj.get("b64_json"), obj.get("url")
         if not isinstance(raw, str) and not (isinstance(url, str) and url.startswith("https://")):
+            entry["image_failed_indices"].append(index)
             continue
-        ext = str(obj.get("output_format") or requested_format or "png").lower()
-        ext = "jpg" if ext == "jpeg" else ext
-        if ext not in ("png", "jpg", "webp"):
-            raise RuntimeError(f"Unsupported or unsafe image output extension: {ext}")
-        dest = folder / (stem + ("." if not saved else f"-{len(saved)+1:02d}.") + ext)
-        if isinstance(raw, str):
-            backup = atomic_write_bytes(dest, base64.b64decode(raw, validate=True), project)
+        staging = folder / (".ark-film-image-" + uuid.uuid4().hex)
+        try:
+            if isinstance(raw, str):
+                atomic_write_bytes(staging, base64.b64decode(raw, validate=True))
+            else:
+                download(url, staging)
+            ext = image_encoding(staging)
+            # The response index, not the number saved, identifies a group member.
+            dest = folder / (stem + ("." if index == 1 else f"-{index:02d}.") + ext)
+            backup = backup_existing(dest, project) if project is not None else None
+            os.replace(str(staging), str(dest))
+            remember_output(entry, dest, backup)
+        finally:
+            staging.unlink(missing_ok=True)
+    return entry["saved_files"]
+
+
+def finish_image(entry, stem, folder, project):
+    data = entry["response"]["submit_response"]
+    try:
+        saved = save_image_outputs(data, stem, folder, entry, project)
+        outputs = first_value(data, "data")
+        if not saved:
+            if isinstance(outputs, list) and outputs and all(isinstance(obj, dict) and obj.get("error") for obj in outputs):
+                entry.update(status="failed", error="Ark reported an error for every image in the result")
+                return
+            raise RuntimeError("no recognized image data[].url/b64_json returned")
+    except Exception as exc:
+        entry.update(status="download_failed", error=str(exc))
+    else:
+        failed = entry["image_failed_indices"]
+        if failed:
+            entry.update(status="partial", error=f"image response slots missing or failed: {', '.join(map(str, failed))}")
         else:
-            backup = download(url, dest, project)
-        saved.append(str(dest))
-        if entry is not None:
-            entry["saved_files"] = list(saved)
-            note_backup(entry, backup)
-    return saved
+            entry["status"] = "completed"
+            entry.pop("error", None)
 
 
 def video_extension(entry, task_data):
@@ -1080,83 +1138,122 @@ def video_extension(entry, task_data):
     return requested if requested in SAFE_VIDEO_EXTENSIONS else "mp4"
 
 
+def publish_video_outputs(staged, entry, project):
+    # Validate and back up all parts before changing any canonical output. If installation
+    # fails mid-pair, restore what was replaced instead of pairing a new clip with an old tail.
+    fingerprints = {str(dest): file_sha256(source) for source, dest in staged}
+    backups = {dest: backup_existing(dest, project) for _, dest in staged}
+    for backup in backups.values():
+        note_backup(entry, backup)
+    installed = []
+    try:
+        for source, dest in staged:
+            os.replace(str(source), str(dest))
+            installed.append(dest)
+    except OSError as exc:
+        rollback_errors = []
+        for dest in reversed(installed):
+            try:
+                if backups[dest] is None:
+                    dest.unlink(missing_ok=True)
+                else:
+                    atomic_write_bytes(dest, backups[dest].read_bytes())
+            except OSError as rollback:
+                rollback_errors.append(f"{dest}: {rollback}")
+        if rollback_errors:
+            raise RuntimeError(f"could not install video outputs ({exc}); inspect recorded backups: {rollback_errors}") from exc
+        raise
+    entry["saved_files"] = [str(dest) for _, dest in staged]
+    entry["saved_file_sha256"] = fingerprints
+    return entry["saved_files"]
+
+
 def download_video_result(entry, task_data, project, request_path, kind):
-    saved = []
     video_url = first_value(task_data, "video_url")
     tail_url = first_value(task_data, "last_frame_url")
     if not video_url:
         raise RuntimeError("Task succeeded but no video_url was returned.")
-    if entry.get("return_last_frame") and not tail_url:
+    needs_tail = entry.get("return_last_frame")
+    if needs_tail and not tail_url:
         raise RuntimeError("Task succeeded but the requested last_frame_url was not returned.")
-    entry["saved_files"] = []
-    output_dir = entry.get("output_dir")
-    video_dir = Path(output_dir) if output_dir else (project / "video")
-    dest = video_dir / (request_path.stem + "." + video_extension(entry, task_data))
-    note_backup(entry, download(video_url, dest, project))
-    saved.append(str(dest))
-    entry["saved_files"] = list(saved)
-    if entry.get("return_last_frame") and tail_url:
-        reference_root = project / "reference"
-        for legacy in ("参考图", "reference-images"):
-            if not reference_root.exists() and (project / legacy).exists():
-                reference_root = project / legacy
-                break
-        relay = reference_root / "relay"
-        jpg = relay / (request_path.stem + "-L-source.jpg")
-        download(tail_url, jpg, project)
-        saved.append(str(jpg))
-        entry["saved_files"] = list(saved)
+    if needs_tail:
         try:
             from PIL import Image
-            png = relay / (request_path.stem + "-L.png")
-            note_backup(entry, backup_existing(png, project))
-            temp_png = png.with_name(png.name + ".tmp-" + uuid.uuid4().hex)
-            try:
-                with Image.open(jpg) as image:
-                    image.convert("RGB").save(temp_png, format="PNG")
-                os.replace(str(temp_png), str(png))
-            finally:
-                try:
-                    temp_png.unlink()
-                except FileNotFoundError:
-                    pass
-            jpg.unlink()
-            saved.pop()
-            saved.append(str(png))
-        except ImportError:
-            pass
-        entry["saved_files"] = list(saved)
-    return saved
+        except ImportError as exc:
+            raise RuntimeError("Pillow is required to recover the requested relay PNG; install it and resume this task") from exc
+    alternate = entry.get("recovery_dir")
+    video_dir = Path(alternate or entry.get("output_dir") or project / "video")
+    dest = video_dir / (request_path.stem + "." + video_extension(entry, task_data))
+    reference_root = project / "reference"
+    for legacy in ("参考图", "reference-images"):
+        if not reference_root.exists() and (project / legacy).exists():
+            reference_root = project / legacy
+            break
+    relay = Path(alternate) if alternate else reference_root / "relay"
+    png = relay / (request_path.stem + "-L.png")
+    token = uuid.uuid4().hex
+    movie = video_dir / (".ark-film-" + token + dest.suffix)
+    source_tail = relay / (".ark-film-" + token + ".jpg")
+    converted = relay / (".ark-film-" + token + ".png")
+    try:
+        download(video_url, movie)
+        staged = [(movie, dest)]
+        if needs_tail:
+            download(tail_url, source_tail)
+            with Image.open(source_tail) as image:
+                image.convert("RGB").save(converted, format="PNG")
+            staged.append((converted, png))
+        return publish_video_outputs(staged, entry, project)
+    finally:
+        for path in (movie, source_tail, converted):
+            path.unlink(missing_ok=True)
+
+
+def finish_video(entry, data, project, request_path):
+    try:
+        entry["saved_files"] = download_video_result(entry, data, project, request_path, "video")
+    except Exception as exc:
+        entry.update(status="download_failed", error=str(exc))
+    else:
+        entry["status"] = "completed"
+        entry.pop("error", None)
 
 
 def query_task(task_id, env, entry, ledger, project, request_path, profile=None):
+    previous_response = entry.get("response")
+    previous_response = previous_response if isinstance(previous_response, dict) else {}
+    known = previous_response.get("task_query")
+    succeeded = first_value(known, "status") == "succeeded"
+    if succeeded:
+        # A saved success response may still have working URLs. No query is needed if they work.
+        finish_video(entry, known, project, request_path)
+        if entry["status"] == "completed":
+            ledger.save(entry)
+            return entry
+        # Persist success and the local failure before querying for a fresh set of URLs.
+        ledger.save(entry)
     try:
         data = invoke(QUERY, {"id": task_id}, env, profile=profile or entry.get("profile"))
     except Exception as exc:
-        entry["status"] = "unknown_or_running"
-        entry["error"] = "Task query failed; safe to retry this query, not the generation: " + str(exc)
-        ledger.save(entry)
-        return entry
-    previous_response = entry.get("response")
-    submit_response = previous_response.get("submit_response") if isinstance(previous_response, dict) else None
-    entry["response"] = {"submit_response": submit_response, "task_query": data}
-    entry.pop("error", None)
-    status = first_value(data, "status")
-    if status in ("succeeded", "failed", "cancelled"):
-        entry["status"] = status
-        ledger.save(entry)  # persist Ark's terminal response before attempting downloads
-        if status == "succeeded":
-            try:
-                entry["saved_files"] = download_video_result(entry, data, project, request_path, "video")
-                entry["status"] = "completed"
-                entry.pop("error", None)
-            except Exception as exc:
-                entry["status"] = "download_failed"
-                entry["error"] = str(exc)
+        if succeeded:
+            entry["error"] += "; refreshing output URLs failed: " + str(exc)
         else:
-            entry["error"] = "Ark task ended with status " + str(status)
+            entry.update(status="unknown_or_running", error="Task query failed; safe to retry this query, not the generation: " + str(exc))
     else:
-        entry["status"] = "unknown_or_running"
+        status = first_value(data, "status")
+        if succeeded and status != "succeeded":
+            entry["error"] += f"; refresh returned {status!r}, prior success retained"
+        else:
+            entry["response"] = {"submit_response": previous_response.get("submit_response"), "task_query": data}
+            entry.pop("error", None)
+            if status == "succeeded":
+                entry["status"] = status
+                ledger.save(entry)  # persist Ark's terminal response before attempting downloads
+                finish_video(entry, data, project, request_path)
+            elif status in REMOTE_VIDEO_TERMINAL:
+                entry.update(status=status, error="Ark task ended with status " + str(status))
+            else:
+                entry["status"] = "unknown_or_running"
     ledger.save(entry)
     return entry
 
@@ -1164,14 +1261,43 @@ def query_task(task_id, env, entry, ledger, project, request_path, profile=None)
 def task_exit_code(status):
     if status == "completed":
         return 0
-    if status in ("failed", "cancelled", "download_failed", "not_submitted", "abandoned"):
+    if status in TERMINAL_STATUSES or status == "download_failed":
         return 1
     return 2
 
 
 def outputs_exist(entry):
-    paths = entry.get("saved_files")
-    return isinstance(paths, list) and bool(paths) and all(Path(path).is_file() for path in paths)
+    """Do not infer ownership of a stable filepath from existence alone."""
+    paths, identities = entry.get("saved_files"), entry.get("saved_file_sha256")
+    if not isinstance(paths, list) or not paths or not isinstance(identities, dict):
+        return False
+    if entry.get("return_last_frame") and not any(str(path).endswith("-L.png") for path in paths):
+        return False
+    try:
+        return all(identities.get(path) and file_sha256(path) == identities[path] for path in paths)
+    except OSError:
+        return False
+
+
+def protect_recovery_destination(entry, ledger, project):
+    """Recover an older or replaced result separately; never overwrite a newer deliverable."""
+    records = [row["entry"] for row in ledger_entries_in_order(ledger)]
+    index = next((i for i, row in enumerate(records) if row["record_id"] == entry["record_id"]), len(records))
+    archive = any(not row.get("recovery_dir") and (row.get("saved_files") or row.get("status") in ("completed", "partial"))
+                  for row in records[index + 1:])
+    paths = entry.get("saved_files") or []
+    known = entry.get("saved_file_sha256") or {}
+    if entry.get("status") in ("completed", "partial") and not known:
+        archive = True  # a legacy terminal record cannot prove that it owns the canonical path
+    for name in paths:
+        if Path(name).is_file() and (name not in known or file_sha256(name) != known[name]):
+            archive = True
+            break
+    if archive and not entry.get("recovery_dir"):
+        record_id = str(entry["record_id"])
+        if not re.fullmatch(r"[0-9a-f-]+", record_id):
+            raise RuntimeError("cannot archive this historical recovery: invalid generation record ID")
+        entry["recovery_dir"] = str(project / "back" / "recovered" / record_id)
 
 
 def detect_project_root(start):
@@ -1287,6 +1413,46 @@ def check_model_selection(project, kind, model, profile=None):
     return recorded or profile
 
 
+def selected_model_id(project, kind, call_id):
+    selection = load_model_selection(project) or {}
+    entry = selection.get("models", {}).get(kind, {})
+    choices = entry.get("choices") if isinstance(entry, dict) else None
+    choice = choices.get(call_id) if isinstance(choices, dict) else None
+    exact = choice.get("resolved_model_id") if isinstance(choice, dict) else None
+    if isinstance(exact, str) and exact:
+        return exact
+    if call_id.startswith("ep-"):
+        raise NotSubmitted("the selected endpoint has no recorded model version; reselect it after checking Ark")
+    return call_id
+
+
+def check_image_size(body, model):
+    # Checked output sizes, not input-reference sizes; only apply evidenced contracts.
+    contracts = {
+        "doubao-seedream-4-0": ({"1K", "2K", "4K"}, 4096 * 4096),
+        "doubao-seedream-4-0-20260415": ({"1K", "2K", "4K"}, 4096 * 4096),
+        "doubao-seedream-5-5": ({"1K", "1.5K", "2K"}, 2880 * 2880),
+        "doubao-seedream-5-5-261028": ({"1K", "1.5K", "2K"}, 2880 * 2880),
+    }
+    if model not in contracts or body.get("layer_decomposition") is True:
+        return  # Other model/mode contracts remain manual checks; do not apply another variant's table.
+    if model.startswith("doubao-seedream-4-0") and "output_format" in body:
+        raise NotSubmitted("Seedream 4.0 does not support output_format; omit it and verify the actual returned image format")
+    if "size" not in body:
+        raise NotSubmitted("set size explicitly to avoid a model default that exceeds the project's image specification")
+    size = body["size"]
+    tiers, maximum = contracts[model]
+    if isinstance(size, str):
+        if size in tiers:
+            return
+        pixels = re.fullmatch(r"([1-9][0-9]{0,6})x([1-9][0-9]{0,6})", size)
+        if pixels:
+            width, height = map(int, pixels.groups())
+            if 1280 * 720 <= width * height <= maximum and width <= 16 * height and height <= 16 * width:
+                return
+    raise NotSubmitted(f"{model} size must be one of {', '.join(sorted(tiers))} or supported WIDTHxHEIGHT pixels")
+
+
 def save_model_selection(project, selection):
     """Write settings/models.json; an earlier selection is copied to <project>/back/ first."""
     path = model_selection_path(project)
@@ -1392,8 +1558,12 @@ def plan_request(body, kind, project, inline_local=False, dry_run=False, profile
            media to the account's TOS; other top-level fields go through
            --extra-body (video) or the matching image flags.
     """
+    if not isinstance(body, dict) or body_kind(body) != kind:
+        raise NotSubmitted(f"the native JSON body does not match --kind {kind}")
     model = body["model"]
     profile = check_model_selection(project, kind, model, profile)
+    if kind == "image":
+        check_image_size(body, selected_model_id(project, kind, model))
     raw = json.dumps(body, ensure_ascii=False, separators=(",", ":"))
     refs = list(media_refs(body, kind))
     kinds = [classify_media_ref(url, project)[0] for _, _, url in refs]
@@ -1473,7 +1643,7 @@ def configure_streams():
             pass
 
 
-def preflight_video(project, markdown, assets_dir=None, tones_md=None):
+def preflight_video(project, markdown, assets_dir=None, tones_md=None, expected_request=None):
     """Load the sibling checker without resolving a CLI or contacting Ark."""
     source = Path(__file__).resolve().with_name("ark_film_preflight.py")
     if not source.is_file():
@@ -1481,7 +1651,8 @@ def preflight_video(project, markdown, assets_dir=None, tones_md=None):
     spec = importlib.util.spec_from_file_location("ark_film_preflight", source)
     checker = importlib.util.module_from_spec(spec)
     exec(compile(source.read_text(encoding="utf-8"), str(source), "exec"), checker.__dict__)
-    return checker.check_project(project, [markdown], assets_dir=assets_dir, tones_md=tones_md)
+    return checker.check_project(project, [markdown], assets_dir=assets_dir, tones_md=tones_md,
+                                 expected_request=expected_request)
 
 
 def main():
@@ -1509,11 +1680,13 @@ def main():
         parser.error("request_json or --record-md is required")
     request_path = args.request_json.resolve() if args.request_json else None
     embedded_body = None
+    recovery = args.resume_task or args.resume_record or args.attach_task or args.abandon_record
     if request_path is not None and request_path.suffix.lower() == ".md":
-        try:
-            embedded_body = request_from_markdown(request_path, args.kind)
-        except (OSError, ValueError) as exc:
-            parser.error(f"cannot read the request JSON block: {exc}")
+        if not recovery:
+            try:
+                embedded_body = request_from_markdown(request_path, args.kind)
+            except (OSError, ValueError) as exc:
+                parser.error(f"cannot read the request JSON block: {exc}")
         markdown = args.record_md.resolve() if args.record_md else request_path
     else:
         markdown = args.record_md.resolve() if args.record_md else request_path.with_suffix(".md")
@@ -1533,6 +1706,8 @@ def main():
             parser.error("request_json and --kind are required for --dry-run")
         try:
             body = load_request_body(request_path, embedded_body)
+            if not isinstance(body, dict) or body_kind(body) != args.kind:
+                raise NotSubmitted(f"the native JSON body does not match --kind {args.kind}")
             project = locate_project(args.project_root, request_path.parent, request_path)
             plan = plan_request(body, args.kind, project, args.inline_local, dry_run=True, profile=args.profile)
             data = run_cli(resolve_cli(), plan["argv"], build_env())
@@ -1582,7 +1757,7 @@ def main():
     if not args.resume_task and not args.resume_record and not args.attach_task and not args.abandon_record and (not request_path or not args.kind):
         parser.error("request_json and --kind are required for a new generation")
     try:
-        body = load_request_body(request_path, embedded_body) if request_path else None
+        body = load_request_body(request_path, embedded_body) if request_path and not recovery else None
     except Exception as exc:
         parser.error(f"cannot read valid UTF-8 JSON: {exc}")
     if body is not None and (not isinstance(body, dict) or not body or not isinstance(body.get("model"), str) or not body["model"].strip()):
@@ -1601,7 +1776,7 @@ def main():
         if args.kind == "video" and not recovery:
             if request_path is None or request_path.suffix.lower() != ".md":
                 raise NotSubmitted("new videos require storyboard Markdown as input for project preflight")
-            report = preflight_video(project, request_path, args.assets_dir, args.tones_md)
+            report = preflight_video(project, request_path, args.assets_dir, args.tones_md, expected_request=body)
             errors = [item for item in report["issues"] if item["level"] == "error"]
             if errors:
                 raise NotSubmitted("video preflight blocked submission. " + " | ".join(
@@ -1650,6 +1825,10 @@ def main():
                     raise RuntimeError(f"generation record {args.attach_task} was not found in {markdown}")
                 if entry.get("status") in TERMINAL_STATUSES:
                     raise RuntimeError(f"generation record {args.attach_task} is already terminal ({entry.get('status')})")
+                if entry.get("kind") != "video":
+                    raise RuntimeError("only a video generation record can be attached to an Ark video task ID")
+                if entry.get("profile") and args.profile and entry["profile"] != args.profile:
+                    raise RuntimeError("use the original generation profile to attach this task")
                 other = ledger.find_task(args.task_id)
                 if other is not None and other is not entry:
                     raise RuntimeError(f"task ID {args.task_id} is already recorded by generation record {other['record_id']}")
@@ -1666,10 +1845,9 @@ def main():
                 if entry.get("status") == "completed" and outputs_exist(entry):
                     print(json.dumps(entry, ensure_ascii=False, indent=2))
                     return 0
-                if entry.get("status") in ("failed", "cancelled"):
+                if entry.get("status") in REMOTE_VIDEO_TERMINAL:
                     print(json.dumps(entry, ensure_ascii=False, indent=2))
                     return 1
-                resolve_cli()
                 recorded_request = Path(entry["request_file"]) if entry.get("request_file") else request_path
                 if recorded_request is None:
                     raise RuntimeError("record has no request_file; supply the original request_json path to resume safely")
@@ -1678,6 +1856,9 @@ def main():
                     recorded_request = (markdown.parent / recorded_request).resolve()
                 if not args.project_root and entry.get("project_root"):
                     project = Path(entry["project_root"])
+                if entry.get("profile") and args.profile and entry["profile"] != args.profile:
+                    raise RuntimeError("use the original generation profile to recover this task")
+                protect_recovery_destination(entry, ledger, project)
                 result = query_task(args.resume_task, env, entry, ledger, project, recorded_request, profile=args.profile)
                 print(json.dumps(result, ensure_ascii=False, indent=2))
                 return task_exit_code(result["status"])
@@ -1688,9 +1869,9 @@ def main():
                 response = entry.get("response")
                 if entry.get("kind") != "image" or not isinstance(response, dict) or not response.get("submit_response"):
                     raise RuntimeError("record has no recoverable image response; inspect the Ark result before considering another generation")
-                if entry.get("status") == "completed" and outputs_exist(entry):
+                if entry.get("status") == "failed" or (entry.get("status") in ("completed", "partial") and outputs_exist(entry)):
                     print(json.dumps(entry, ensure_ascii=False, indent=2))
-                    return 0
+                    return task_exit_code(entry["status"])
                 image_request_path = entry.get("request_file") or (str(request_path) if request_path else None)
                 if not image_request_path:
                     raise RuntimeError("record has no request_file; supply the original request JSON path to recover image output")
@@ -1698,23 +1879,12 @@ def main():
                 if not image_request.is_absolute():
                     image_request = (markdown.parent / image_request).resolve()
                 resume_project = Path(entry["project_root"]) if entry.get("project_root") else project
-                entry["saved_files"] = []
-                try:
-                    saved = save_image_outputs(entry["response"]["submit_response"], image_request.stem, image_request.parent,
-                                               entry.get("request", {}).get("output_format", "png"), entry, resume_project)
-                    if not saved:
-                        raise RuntimeError("recorded response contains no recognized image data[].url/b64_json")
-                    entry["saved_files"] = saved
-                    entry["status"] = "completed"
-                    entry.pop("error", None)
-                except Exception as exc:
-                    entry["status"] = "download_failed"
-                    entry["error"] = str(exc)
-                    ledger.save(entry)
-                    raise
+                protect_recovery_destination(entry, ledger, resume_project)
+                folder = Path(entry["recovery_dir"]) if entry.get("recovery_dir") else image_request.parent
+                finish_image(entry, image_request.stem, folder, resume_project)
                 ledger.save(entry)
                 print(json.dumps(entry, ensure_ascii=False, indent=2))
-                return 0
+                return task_exit_code(entry["status"])
 
             active = ledger.latest_active()
             if active:
@@ -1731,9 +1901,9 @@ def main():
             digest = json_hash(body)
             duplicate = next((item["entry"] for item in ledger.entries.values()
                               if item["entry"].get("request_sha256") == digest
-                              and item["entry"].get("status") == "completed"), None)
+                              and item["entry"].get("status") in ("completed", "partial")), None)
             if duplicate and not args.regenerate:
-                raise RuntimeError(f"an identical request is already completed (record_id={duplicate['record_id']}); edit the request or pass --regenerate to explicitly authorize a repeat generation")
+                raise RuntimeError(f"an identical request is already {duplicate['status']} (record_id={duplicate['record_id']}); edit the request or pass --regenerate to explicitly authorize a repeat generation")
             entry = {
                 "record_id": str(uuid.uuid4()),
                 "generation_number": str(len(ledger.entries) + 1),
@@ -1765,21 +1935,11 @@ def main():
                     entry["response"] = {"submit_response": submit}
                 ledger.save(entry)
                 if args.kind == "image":
-                    try:
-                        saved = save_image_outputs(entry["response"]["submit_response"], request_path.stem, request_path.parent,
-                                                   body.get("output_format", "png"), entry, project)
-                        if not saved:
-                            raise RuntimeError("no recognized image data[].url/b64_json returned")
-                        entry["saved_files"] = saved
-                        entry["status"] = "completed"
-                        entry.pop("error", None)
-                        ledger.save(entry)
-                        return 0
-                    except Exception as exc:
-                        entry["status"] = "download_failed"
-                        entry["error"] = str(exc)
-                        ledger.save(entry)
-                        raise
+                    finish_image(entry, request_path.stem, request_path.parent, project)
+                    ledger.save(entry)
+                    if entry.get("error"):
+                        print("error: " + entry["error"], file=sys.stderr)
+                    return task_exit_code(entry["status"])
 
                 task_id = task_id_of(submit)
                 if not task_id:
@@ -1793,20 +1953,17 @@ def main():
                 deadline = time.monotonic() + 1800
                 while time.monotonic() < deadline:
                     result = query_task(task_id, env, entry, ledger, project, request_path)
-                    if result["status"] in ("completed", "failed", "cancelled", "download_failed"):
-                        return 0 if result["status"] == "completed" else 1
+                    if result["status"] in ("completed", "download_failed", *REMOTE_VIDEO_TERMINAL):
+                        return task_exit_code(result["status"])
                     time.sleep(15)
                 return 2
             except CliFailure as exc:
-                if exc.not_submitted:
-                    entry["status"] = "not_submitted"
-                elif args.kind == "image":
-                    entry["status"] = "failed"  # synchronous: nothing to track, the response is simply lost
-                else:
-                    entry["status"] = "unknown_or_running"
+                entry["status"] = "not_submitted" if exc.not_submitted else "unknown_or_running"
                 entry["error"] = str(exc)
                 ledger.save(entry)
-                raise RuntimeError(str(exc) + ("" if exc.not_submitted or args.kind == "image" else "\n" + UNKNOWN_HINT)) from exc
+                hint = ("Synchronous image outcome is unknown: verify Ark activity before abandoning this record; do not resubmit blindly."
+                        if args.kind == "image" else UNKNOWN_HINT)
+                raise RuntimeError(str(exc) + ("" if exc.not_submitted else "\n" + hint)) from exc
             except NotSubmitted as exc:
                 entry["status"] = "not_submitted"
                 entry["error"] = str(exc)

@@ -94,7 +94,8 @@ def select_models(project, video=("m", "ep-1"), image=("m", "ep-1"), profiles=No
         if ids:
             models[kind] = {"default": ids[0], "allowed": list(ids), "choices": {
                 model_id: {"model": model_id, "display_name": model_id, "kind": "model",
-                           "profile": (profiles or {}).get(model_id), "status": "Available"} for model_id in ids}}
+                           "profile": (profiles or {}).get(model_id), "status": "Available",
+                           **({"kind": "endpoint", "resolved_model_id": "doubao-seedance-2-5-flash-261115"} if model_id == "ep-1" else {})} for model_id in ids}}
     return film.save_model_selection(project, {"schema": "arkcli-film.models.v1", "selected_at": "2026-12-22 10:00 +0800",
                                                "cli_version": "1.0.50", "profiles": [], "evidence_failures": [], "models": models})
 
@@ -146,7 +147,7 @@ class MarkdownRequestTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "P001.md"
             path.write_text(
-                "# P001\n\n- 请求体:\n\n  ```json\n  {\"model\": \"indented\"}\n  ```\n",
+                "# P001\n\n## Request JSON\n\n  ```json\n  {\"model\": \"indented\"}\n  ```\n",
                 encoding="utf-8",
             )
             self.assertEqual(film.request_from_markdown(path), {"model": "indented"})
@@ -161,19 +162,100 @@ class MarkdownRequestTests(unittest.TestCase):
                 "## 作废的图片参数\n\n```json\n" + json.dumps(image, ensure_ascii=False) + "\n```\n\n"))
             self.assertEqual(film.request_from_markdown(path, "video"), video)
             self.assertEqual(film.request_from_markdown(path), video)
-            self.assertEqual(film.request_from_markdown(path, "image"), image)
+            with self.assertRaisesRegex(ValueError, "does not match --kind image"):
+                film.request_from_markdown(path, "image")
 
     def test_ambiguous_request_blocks_raise_instead_of_guessing(self):
         with tempfile.TemporaryDirectory() as tmp:
             path = Path(tmp) / "EP001-S001-001.md"
             write_request(path, {"model": "a", "prompt": "a"}, heading="## 请求 JSON", extra=(
-                "## 请求 JSON（旧版）\n\n```json\n{\"model\": \"b\", \"prompt\": \"b\"}\n```\n\n"))
-            with self.assertRaisesRegex(ValueError, "ambiguous"):
+                "## 请求 JSON\n\n```json\n{\"model\": \"b\", \"prompt\": \"b\"}\n```\n\n"))
+            with self.assertRaisesRegex(ValueError, "exactly one"):
                 film.request_from_markdown(path)
             duplicated = Path(tmp) / "dup.md"
             write_request(duplicated, {"model": "a", "prompt": "a"}, extra=(
-                "## 请求 JSON 副本\n\n```json\n{\"prompt\": \"a\", \"model\": \"a\"}\n```\n\n"))
-            self.assertEqual(film.request_from_markdown(duplicated), {"model": "a", "prompt": "a"})
+                "## 请求 JSON\n\n```json\n{\"prompt\": \"a\", \"model\": \"a\"}\n```\n\n"))
+            with self.assertRaisesRegex(ValueError, "exactly one"):
+                film.request_from_markdown(duplicated)
+
+
+class AuditGuardrailTests(unittest.TestCase):
+    def test_invalid_current_request_never_uses_an_example(self):
+        path = Path("fixture.md")
+        example = '\n## 示例\n```json\n{"model":"m","prompt":"old"}\n```'
+        for request in ('{"model":"m","prompt":"new",}', '[1]', '{"model":"m","content":[]}'):
+            text = '## 请求 JSON\n```json\n' + request + '\n```\n' + example
+            with self.subTest(request=request), mock.patch.object(Path, "read_text", return_value=text):
+                with self.assertRaises(ValueError):
+                    film.request_from_markdown(path, "image")
+        fake_heading = '````md\n## 请求 JSON\n```json\n{"model":"m","prompt":"old"}\n```\n````\n'
+        with mock.patch.object(Path, "read_text", return_value=fake_heading + example):
+            with self.assertRaisesRegex(ValueError, "exactly one"):
+                film.request_from_markdown(path, "image")
+
+    def test_seedream_4_requires_its_own_size_and_format_contract(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            model = "doubao-seedream-4-0-20260415"
+            select_models(root, image=(model,))
+            body = {"model": model, "prompt": "角色参考图", "watermark": False}
+            with self.assertRaisesRegex(film.NotSubmitted, "size explicitly"):
+                film.plan_request(body, "image", root)
+            with self.assertRaisesRegex(film.NotSubmitted, "size must be"):
+                film.plan_request(dict(body, size="1.5K"), "image", root)
+            with self.assertRaisesRegex(film.NotSubmitted, "output_format"):
+                film.plan_request(dict(body, size="2048x1152", output_format="png"), "image", root)
+            self.assertEqual(film.plan_request(dict(body, size="2048x1152"), "image", root)["route"], "api")
+
+    def test_partial_image_keeps_response_slot_and_actual_encoding(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            entry = {"response": {"submit_response": {"data": [{"error": {"code": "excluded"}},
+                     {"b64_json": "/9j/dGVzdA==", "output_format": "png"}]}}}
+            film.finish_image(entry, "C01", root, root)
+            result = root / "C01-02.jpg"
+            self.assertEqual(entry["status"], "partial")
+            self.assertEqual(entry["image_failed_indices"], [1])
+            self.assertFalse((root / "C01.png").exists())
+            self.assertEqual(entry["saved_file_sha256"], {str(result): film.file_sha256(result)})
+            self.assertTrue(film.outputs_exist(entry))
+
+    def test_expired_is_terminal_and_stored_success_beats_query_failure(self):
+        ledger = mock.Mock()
+        entry = {"status": "submitted"}
+        with mock.patch.object(film, "invoke", return_value={"status": "expired"}):
+            film.query_task("task", {}, entry, ledger, Path.cwd(), Path("shot.md"))
+        self.assertEqual(entry["status"], "expired")
+        self.assertIn(entry["status"], film.TERMINAL_STATUSES)
+        known = {"status": "succeeded", "video_url": "https://example.invalid/clip"}
+        entry = {"status": "download_failed", "response": {"task_query": known}}
+        with mock.patch.object(film, "download_video_result", side_effect=OSError("locked")) as recover, \
+                mock.patch.object(film, "invoke", side_effect=OSError("offline")):
+            film.query_task("task", {}, entry, ledger, Path.cwd(), Path("shot.md"))
+        self.assertIs(recover.call_args.args[1], known)
+        self.assertEqual(entry["status"], "download_failed")
+        self.assertEqual(entry["response"]["task_query"], known)
+
+    def test_historical_recovery_uses_separate_path(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            target = root / "C01.png"
+            target.write_bytes(b"newer")
+            old = {"record_id": "a1", "saved_files": [str(target)], "saved_file_sha256": {str(target): "old"}}
+            ledger = mock.Mock(entries={"a1": {"start": 1, "entry": old},
+                                       "b2": {"start": 2, "entry": {"record_id": "b2", "status": "completed"}}})
+            film.protect_recovery_destination(old, ledger, root)
+            self.assertEqual(Path(old["recovery_dir"]), root / "back" / "recovered" / "a1")
+            self.assertEqual(target.read_bytes(), b"newer")
+
+    def test_missing_pillow_never_downloads_or_reports_relay_complete(self):
+        entry = {"return_last_frame": True}
+        data = {"video_url": "https://example.invalid/clip", "last_frame_url": "https://example.invalid/tail"}
+        with mock.patch.dict(sys.modules, {"PIL": None}), mock.patch.object(film, "download") as download:
+            film.finish_video(entry, data, Path.cwd(), Path("shot.md"))
+        download.assert_not_called()
+        self.assertEqual(entry["status"], "download_failed")
+        self.assertIn("Pillow", entry["error"])
 
 
 class WatermarkWarningTests(unittest.TestCase):
@@ -502,13 +584,13 @@ class MarkdownLedgerTests(unittest.TestCase):
 
     def test_task_exit_codes_report_failures_and_pending_states(self):
         self.assertEqual(film.task_exit_code("completed"), 0)
-        for status in ("failed", "cancelled", "download_failed", "not_submitted", "abandoned"):
+        for status in ("failed", "cancelled", "expired", "partial", "download_failed", "not_submitted", "abandoned"):
             self.assertEqual(film.task_exit_code(status), 1)
         self.assertEqual(film.task_exit_code("unknown_or_running"), 2)
 
     def test_only_resolved_records_stop_blocking(self):
         ledger = film.MarkdownLedger(self.path)
-        for status in ("completed", "failed", "cancelled", "not_submitted", "abandoned"):
+        for status in ("completed", "partial", "failed", "cancelled", "expired", "not_submitted", "abandoned"):
             entry = self.entry()
             entry["status"] = status
             ledger.text = ledger._render(entry)
@@ -526,7 +608,10 @@ class MarkdownLedgerTests(unittest.TestCase):
         self.assertFalse(film.outputs_exist({"saved_files": [str(Path(self.temp.name) / "missing.mp4")]}))
         artifact = Path(self.temp.name) / "saved.mp4"
         artifact.write_bytes(b"media")
-        self.assertTrue(film.outputs_exist({"saved_files": [str(artifact)]}))
+        record = {"saved_files": [str(artifact)], "saved_file_sha256": {str(artifact): film.file_sha256(artifact)}}
+        self.assertTrue(film.outputs_exist(record))
+        artifact.write_bytes(b"newer")
+        self.assertFalse(film.outputs_exist(record))
 
     def test_query_terminal_failure_is_persisted_and_returns_failure(self):
         entry = self.entry()
@@ -617,7 +702,8 @@ class MarkdownLedgerTests(unittest.TestCase):
             with mock.patch.object(film, "download", side_effect=fake_download):
                 film.download_video_result(entry, task_data, Path(self.temp.name), request_path, "video")
             self.assertEqual(Path(written[task_data["last_frame_url"]]).parent, Path(self.temp.name) / expected / "relay")
-            self.assertEqual(Path(written[task_data["video_url"]]), Path(self.temp.name) / "video" / "shot.mp4")
+            self.assertEqual(Path(written[task_data["video_url"]]).parent, Path(self.temp.name) / "video")
+            self.assertTrue((Path(self.temp.name) / "video" / "shot.mp4").is_file())
 
     def test_utf8_markdown_writer_rejects_suspicious_source_and_writes_clean_source(self):
         helper = SCRIPT.with_name("write_utf8_markdown.py")
@@ -837,7 +923,7 @@ class RequestPlanTests(PathAssertions, unittest.TestCase):
         body = {"model": "m", "content": [self.text()], "watermark": False}
         for kind, model in (("video", "doubao-seedance-2-6-261215"), ("image", "ep-9"), ("image", "doubao-seedream-5-5-261028")):
             with self.subTest(kind=kind, model=model), self.assertRaisesRegex(film.ModelNotSelected, "not among the " + kind):
-                film.plan_request(dict(body, model=model), kind, self.project)
+                film.plan_request(dict(body, model=model) if kind == "video" else {"model": model, "prompt": "图"}, kind, self.project)
         path = film.model_selection_path(self.project)
         for content in (b'{"models": []}', b"\xff"):
             path.write_bytes(content)
@@ -1041,6 +1127,8 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
                 except ImportError:
                     self.skipTest("Pillow is not installed")
                 Image.new("RGB", (4, 4)).save(dest, format="JPEG")
+            elif dest.name.startswith(".ark-film-image-"):
+                dest.write_bytes(b"\x89PNG\r\n\x1a\n" + url.encode("utf-8"))
             else:
                 dest.write_bytes(b"media")
             return backup
@@ -1066,8 +1154,11 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         script.parent.mkdir(exist_ok=True)
         script.write_text("## EP001-S001 外景·街口·清晨\n", encoding="utf-8")
         body.setdefault("duration", 5)
+        mode = "reference" if any(item.get("type") in ("image_url", "audio_url", "video_url") for item in body["content"]) else "normal"
+        evidence = (f"- 时长核验：已核验 | m | {mode} | 4-30 秒 | https://ark.volcengine.com/region:cn-beijing/docs/create-video-generation-task-api | 2026-12-23\n"
+                    if body["model"] == "m" else "")
         extra = ("- 剧本：`screenplay/episode-001.md` / EP001-S001\n"
-                 f"- 时长：{body['duration']} 秒\n"
+                 f"- 时长：{body['duration']} 秒\n" + evidence +
                  "- 资产：`assets/character.md` / [C01]\n"
                  + ("" if legacy else binding_tables(body)) +
                  "## 汇合门\n\n| 检查项 | 结论 |\n|---|---|\n"
@@ -1156,18 +1247,16 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         [record] = self.records(shot)
         self.assertEqual(record["profile"], "film-team")
         Path(record["saved_files"][0]).unlink()
-        code, _, errors = self.run_main(["--record-md", str(shot), "--resume-task", "cgt-profile", "--confirm"], [
-            {"status": "succeeded", "video_url": "https://example.invalid/v.mp4"},
-        ])
+        calls_before = len(self.calls)
+        code, _, errors = self.run_main(["--record-md", str(shot), "--resume-task", "cgt-profile", "--confirm"])
         self.assertEqual(code, 0, errors)
-        self.assertEqual(self.calls[-1][:2], ["--profile", "film-team"])
+        self.assertEqual(len(self.calls), calls_before)  # saved success URLs can still work
         Path(record["saved_files"][0]).unlink()
         code, _, errors = self.run_main(["--record-md", str(shot), "--resume-task", "cgt-profile",
-                                         "--profile", "film-override", "--confirm"], [
-            {"status": "succeeded", "video_url": "https://example.invalid/v.mp4"},
-        ])
-        self.assertEqual(code, 0, errors)
-        self.assertEqual(self.calls[-1][:2], ["--profile", "film-override"])
+                                         "--profile", "film-override", "--confirm"])
+        self.assertEqual(code, 1, errors)
+        self.assertIn("original generation profile", errors)
+        self.assertEqual(len(self.calls), calls_before)
 
     def test_proven_failure_is_not_submitted_and_does_not_block_the_next_attempt(self):
         body = {"model": "m", "prompt": "定妆图", "size": "1.5K", "output_format": "png", "watermark": False}
@@ -1238,12 +1327,13 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertEqual([item["status"] for item in self.records(shot)], ["abandoned", "failed"])
 
-    def test_image_failure_of_unknown_cause_is_terminal_because_nothing_is_trackable(self):
+    def test_image_failure_of_unknown_cause_blocks_a_retry(self):
         body = {"model": "m", "prompt": "定妆图", "size": "1.5K", "output_format": "png", "watermark": False}
         markdown = self.image_md(body)
         code, _, _ = self.run_main([str(markdown), "--kind", "image", "--confirm"], [film.CliFailure("exit=1; type=error; reset")])
         self.assertEqual(code, 1)
-        self.assertEqual(self.records(markdown)[0]["status"], "failed")
+        self.assertEqual(self.records(markdown)[0]["status"], "unknown_or_running")
+        self.assertEqual(film.task_exit_code("unknown_or_running"), 2)
 
     IMAGE_BODY = {"model": "m", "prompt": "定妆图 | 细节", "size": "1.5K", "output_format": "png", "watermark": False}
     IMAGE_RESULT = {"data": [{"url": "https://example.invalid/c01.png"}]}
@@ -1422,7 +1512,7 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         result = {"data": [{"url": "https://example.invalid/c01.png"}]}
         code, _, _ = self.run_main([str(markdown), "--kind", "image", "--confirm"], [result])
         self.assertEqual(code, 0)
-        self.assertEqual(target.read_bytes(), b"media")
+        self.assertEqual(film.image_encoding(target), "png")
         first, = self.records(markdown)
         backups = list((self.project / "back" / "reference" / "characters").glob("C01-*.png"))
         self.assertEqual(len(backups), 1)
@@ -1443,12 +1533,12 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         tone.write_bytes((b"\xff\xfb\x90\x64" + bytes(413)) * 230)
         (tone.parent / "tones.md").write_text(
             "| character | speaker_id | voice_spec | tone_path | note |\n|---|---|---|---|---|\n"
-            "| 林云舟 | speaker | 中低音 | `tones/林云舟.mp3` | v1 · 已确认 |\n", encoding="utf-8")
+            f"| 林云舟 | speaker | 中低音 | `tones/林云舟.mp3` | v1 · 已确认 · sha256={film.file_sha256(tone)} |\n", encoding="utf-8")
         image = self.project / "reference" / "characters" / "C01.png"
         image.parent.mkdir(parents=True)
         image.write_bytes(b"png-bytes")
         image.with_suffix(".md").write_text(
-            "- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：已验收\n", encoding="utf-8")
+            f"- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：已验收\n- 文件指纹：{film.file_sha256(image)}\n", encoding="utf-8")
         body = {"model": "ep-1", "content": [
             {"type": "text", "text": "林云舟，音色中低音，只参考音频1的音色。"},
             {"type": "image_url", "image_url": {"url": "@reference/characters/C01.png"}, "role": "reference_image"},
@@ -1550,7 +1640,7 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         image.parent.mkdir(parents=True)
         image.write_bytes(b"png-bytes")
         image.with_suffix(".md").write_text(
-            "- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：已验收\n", encoding="utf-8")
+            f"- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：已验收\n- 文件指纹：{film.file_sha256(image)}\n", encoding="utf-8")
         return {"model": "m", "content": [
             {"type": "text", "text": "林云舟站在街口。"},
             {"type": "image_url", "image_url": {"url": "@reference/characters/C01.png"}, "role": "reference_image"},

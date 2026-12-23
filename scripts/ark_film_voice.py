@@ -12,16 +12,20 @@ The TTS model is never a built-in default: --model, or else the tts choice recor
 <project>/settings/models.json by ark_film_models.py select, and it must be one of the recorded choices.
 """
 import argparse
+import hashlib
 import importlib.util
 import json
 import os
 import re
 import shutil
+import stat
 import sys
 import tempfile
+import unicodedata
 import uuid
 from datetime import datetime
-from pathlib import Path
+from pathlib import Path, PureWindowsPath
+from typing import NamedTuple, Optional
 
 HERE = Path(__file__).resolve().parent
 SAMPLE_RATES_ALLOWED = ("8000", "16000", "22050", "24000", "32000", "44100", "48000")
@@ -34,7 +38,7 @@ TONES_TEMPLATE = (
     "# 角色音色台账\n\n"
     "每个有台词的角色固定一段样音，在适用的对白镜头中复用。无对白和严格首尾帧镜头不附加音频参考。`tone_path` 是项目相对路径，分镜请求 JSON 以 `@` 加该路径引用"
     "（如 `@tones/林云舟.mp3`）；`voice_spec` 是提示词中逐字复用的音色描述，与 `assets/character.md` 的声音设定一致；"
-    "`note` 记录来源、版本与试听状态（待试听 / 已确认），不拼入提示词。\n\n"
+    "`note` 记录来源、版本、实际 MP3 的 `sha256=<64 位十六进制>` 与试听状态（待试听 / 已确认），不拼入提示词。\n\n"
     + TONES_HEADER + "\n|---|---|---|---|---|\n"
 )
 TAG_RE = re.compile(r"\[(?:ACTION|DIALOGUE|PARENTHETICAL|TRANSITION)\]\s*", re.I)
@@ -75,17 +79,22 @@ def estimate_seconds(text, speech_rate=0):
 
 def safe_file_stem(name):
     """Turn a character name into a file stem that is valid on Windows, macOS and Linux."""
-    stem = INVALID_NAME_PARTS.sub("", name).strip().strip(".")
+    stem = INVALID_NAME_PARTS.sub("", name).strip().strip(". ")
     if not stem or len(stem) > 80:
         raise VoiceError(f"character name cannot be used as a file name: {name!r}")
-    if any(part.upper() in WINDOWS_RESERVED for part in stem.split(".")):
+    if "`" in stem:
+        raise VoiceError(f"sample file name cannot contain a Markdown backtick: {name!r}")
+    if any(part.rstrip().upper() in WINDOWS_RESERVED for part in stem.split(".")):
         raise VoiceError(f"character name resolves to a reserved file name: {name!r}")
     return stem
 
 
 def mp3_duration_seconds(path):
     """Best-effort duration read from the MP3 frame headers; None when the stream cannot be parsed."""
-    data = Path(path).read_bytes()
+    return mp3_data_duration_seconds(Path(path).read_bytes())
+
+
+def mp3_data_duration_seconds(data):
     offset = 0
     if data[:3] == b"ID3" and len(data) >= 10:
         size = ((data[6] & 0x7F) << 21) | ((data[7] & 0x7F) << 14) | ((data[8] & 0x7F) << 7) | (data[9] & 0x7F)
@@ -112,7 +121,7 @@ def mp3_duration_seconds(path):
             continue
         duration, length = parsed
         following = offset + length
-        if following + 4 <= end and frame(following) is None:
+        if following > end or (following + 4 <= end and frame(following) is None):
             offset += 1  # a false sync: the next frame does not start where this header says
             continue
         seconds += duration
@@ -155,8 +164,14 @@ def plan_from_args(args, project, film):
     text = clean_text(raw_text)
     if not text:
         raise VoiceError("the sample text is empty")
-    if any("|" in value for value in (text, args.character, args.voice_spec or "", args.out_name or "") if value):
-        raise VoiceError('the text, the character name and voice_spec cannot contain "|" (tones.md is a Markdown table)')
+    if "|" in text:
+        raise VoiceError('the text cannot contain "|" (tones.md is a Markdown table)')
+    validate_table_cell(args.character, "character name", required=True)
+    validate_table_cell(args.voice_spec, "voice_spec")
+    validate_table_cell(args.out_name, "output name")
+    validate_table_cell(args.note, "note")
+    if re.search(r"sha256\s*=|待试听|已确认|待确认|未确认|未通过|已撤销", args.note or "", re.I):
+        raise VoiceError("--note cannot set the sample fingerprint or audition status")
     if args.speaker and not re.fullmatch(r"[A-Za-z0-9_-]{1,80}", args.speaker):
         raise VoiceError(f"unsupported speaker ID: {args.speaker!r}")
     model = args.model or selected_tts_model(film, project)
@@ -214,27 +229,124 @@ def duration_warning(seconds):
             "reference-audio segment (snapshot value; re-verify before submitting a video)")
 
 
+def validate_table_cell(value, label, required=False):
+    if required and (not value or not value.strip() or value != value.strip() or value != value.strip("`")):
+        raise VoiceError(f"{label} must be non-empty and have no surrounding whitespace or backticks")
+    if value and ("|" in value or value.rstrip().endswith("\\")
+                  or re.search(r"[\x00-\x1f\x7f\ufeff\ufffd]", value) or len(value.splitlines()) != 1):
+        raise VoiceError(f'{label} must fit one Markdown cell without "|" or control characters')
+
+
 def split_row(line):
-    if not line.startswith("|"):
-        return None
-    return [cell.strip() for cell in line.strip().strip("|").split("|")]
+    line = line.strip()
+    if not line.startswith("|") or not line.endswith("|"):
+        return []
+    return [cell.strip() for cell in line[1:-1].split("|")]
 
 
-def read_tones_row(tones_md, character):
-    """Return the character's existing table cells in tones.md, or None."""
-    if not Path(tones_md).is_file():
+def regular_file(path):
+    """Distinguish a missing path from unsafe or inaccessible existing entries."""
+    try:
+        result = path.lstat()
+    except FileNotFoundError:
         return None
-    lines = Path(tones_md).read_bytes().decode("utf-8").split("\n")
-    header = next((index for index, line in enumerate(lines) if line.startswith("|") and split_row(line)[:2] == ["character", "speaker_id"]), None)
-    if header is None:
-        raise VoiceError(f"{tones_md} exists but has no tones table (header line: {TONES_HEADER})")
-    index = header + 2
-    while index < len(lines) and lines[index].startswith("|"):
-        cells = split_row(lines[index])
-        if cells and cells[0] == character:
-            return cells
-        index += 1
-    return None
+    if not stat.S_ISREG(result.st_mode):
+        raise VoiceError(f"expected a regular file, not a symlink or special file: {path}")
+    return result
+
+
+def ledger_bytes(path):
+    return path.read_bytes() if regular_file(path) is not None else None
+
+
+def path_key(path):
+    # Refuse ambiguous aliases even when editing on a case-sensitive filesystem.
+    return unicodedata.normalize("NFC", "/".join(part.rstrip(". ") for part in path.parts)).casefold()
+
+
+class ToneLedger(NamedTuple):
+    raw: Optional[bytes]
+    lines: list[str]
+    table_end: int
+    rows: dict[str, tuple[int, list[str]]]
+    paths: dict[str, str]
+
+
+def read_tone_ledger(tones_md, project):
+    """Validate the entire active table before trusting an absent row or path."""
+    raw = ledger_bytes(tones_md)
+    if raw is None:
+        return ToneLedger(None, [], 0, {}, {})
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeError as exc:
+        raise VoiceError(f"{tones_md}: expected UTF-8 without BOM") from exc
+    if any(char in text for char in ("\ufeff", "\ufffd", "\x00")):
+        raise VoiceError(f"{tones_md}: expected UTF-8 without BOM, NUL or replacement characters")
+
+    def malformed(line_no, detail):
+        return VoiceError(f"malformed tone ledger {tones_md}:{line_no + 1}: {detail}")
+
+    lines = text.splitlines(keepends=True)
+    headers = [index for index, line in enumerate(lines) if split_row(line)[:2] == ["character", "speaker_id"]]
+    if not headers:
+        raise malformed(0, f"missing tones table (expected {TONES_HEADER})")
+    header = headers[0]
+    columns = split_row(lines[header])
+    if (len(headers) != 1 or not lines[header].startswith("|") or len(columns) != 5
+            or columns[2:4] != ["voice_spec", "tone_path"]
+            or columns[4] not in ("note", "note (source/version/confirmation)")):
+        raise malformed(header, "expected one unambiguous five-column tones table")
+    delimiter = split_row(lines[header + 1]) if header + 1 < len(lines) else []
+    if (len(delimiter) != 5 or not lines[header + 1].startswith("|")
+            or not all(re.fullmatch(r":?-{3,}:?", cell) for cell in delimiter)):
+        raise malformed(header + 1, "missing or invalid Markdown separator")
+
+    rows, paths = {}, {}
+    root = Path(project).resolve()
+    end = header + 2
+    while end < len(lines) and lines[end].lstrip().startswith("|"):
+        cells = split_row(lines[end])
+        if not lines[end].startswith("|") or len(cells) != 5 or not cells[0].strip("`") or not cells[3]:
+            raise malformed(end, "expected five cells, including a character and tone path")
+        if any(re.search(r"[\x00-\x1f\x7f]", cell) for cell in cells):
+            raise malformed(end, "unexpected control character in a table cell")
+        character, tone = cells[0].strip("`"), cells[3].strip("`").lstrip("@").replace("\\", "/")
+        relative = Path(tone)
+        if not tone or relative.is_absolute() or PureWindowsPath(tone).drive:
+            raise malformed(end, "tone_path must be project-relative")
+        local = root / relative
+        try:
+            resolved = local.resolve()
+            resolved.relative_to(root)
+        except (ValueError, OSError, RuntimeError) as exc:
+            raise malformed(end, "tone_path must resolve within the project") from exc
+        keys = {path_key(local), path_key(resolved)}
+        if character in rows or any(key in paths for key in keys):
+            raise malformed(end, "duplicate character or tone_path")
+        rows[character] = end, cells
+        paths.update((key, character) for key in keys)
+        end += 1
+    if any(line.lstrip().startswith("|") for line in lines[end:]):
+        raise malformed(end, "table rows must be contiguous; move other tables outside tones.md")
+    return ToneLedger(raw, lines, end, rows, paths)
+
+
+def check_destination(plan, project, ledger, no_ledger):
+    tone = plan["tone_path"]
+    tones_dir = tone.parent
+    if tones_dir.resolve() != Path(project).resolve() / "tones":
+        raise VoiceError(f"refusing a redirected tones directory: {tones_dir}")
+    if tones_dir.exists() and not tones_dir.is_dir():
+        raise VoiceError(f"expected a tones directory: {tones_dir}")
+    current = regular_file(tone)
+    character = plan["character"]
+    owner = ledger.paths.get(path_key(tone.resolve()))
+    if owner is not None and (no_ledger or owner != character):
+        raise VoiceError(f"tone path already bound to {owner} in {plan['tones_md']}: {tone}")
+    if no_ledger and current is not None:
+        raise VoiceError(f"--no-ledger will not overwrite an existing sample: {tone}")
+    return current
 
 
 def tones_row(character, speaker, voice_spec, tone_path, note):
@@ -242,140 +354,240 @@ def tones_row(character, speaker, voice_spec, tone_path, note):
     return f"| {character} | `{speaker}` | {spec} | `{tone_path}` | {note} |"
 
 
-def write_tones_row(tones_md, character, row, film, project):
-    """Insert or replace the character's row; the previous tones.md is backed up before the write."""
-    tones_md = Path(tones_md)
-    if tones_md.is_file():
-        raw = tones_md.read_bytes()
-        lines = raw.decode("utf-8").split("\n")
-        header = next((index for index, line in enumerate(lines) if line.startswith("|") and split_row(line)[:2] == ["character", "speaker_id"]), None)
-        if header is None:
-            raise VoiceError(f"{tones_md} exists but has no tones table (header line: {TONES_HEADER})")
-        index, table_end, replaced = header + 2, header + 2, False
-        while index < len(lines) and lines[index].startswith("|"):
-            cells = split_row(lines[index])
-            if cells and cells[0] == character:
-                lines[index] = row
-                replaced = True
-            index += 1
-            table_end = index
-        if not replaced:
-            lines.insert(table_end, row)
-        content = "\n".join(lines)
+def write_tones_row(tones_md, character, row, ledger, film, project):
+    """Write the prevalidated snapshot under its caller's lock, preserving unrelated text."""
+    if ledger_bytes(tones_md) != ledger.raw:
+        raise VoiceError(f"Concurrent edit detected; left the tone ledger untouched: {tones_md}")
+    if ledger.raw is None:
+        content = TONES_TEMPLATE + row + "\n"
     else:
-        raw, content = None, TONES_TEMPLATE + row + "\n"
-    backup = film.backup_existing(tones_md, project)
-    tones_md.parent.mkdir(parents=True, exist_ok=True)
-    film.atomic_write(tones_md, content, expected_bytes=raw)
+        lines = ledger.lines.copy()
+        entry = ledger.rows.get(character)
+        index = entry[0] if entry else ledger.table_end
+        newline = "\r\n" if any(line.endswith("\r\n") for line in lines) else "\n"
+        if entry:
+            lines[index] = row + (newline if lines[index].endswith("\n") else "")
+        else:
+            if not lines[index - 1].endswith("\n"):
+                lines[index - 1] += newline
+            lines.insert(index, row + newline)
+        content = "".join(lines)
+    backup = film.backup_existing(tones_md, project) if ledger.raw is not None else None
+    incoming = None
+    try:
+        incoming = stage_bytes(tones_md, content.encode("utf-8"))
+        if ledger.raw is None:
+            # Atomic no-clobber also protects against a non-cooperating manual creation.
+            publish_new(incoming, tones_md)
+        else:
+            if ledger_bytes(tones_md) != ledger.raw:
+                raise VoiceError(f"Concurrent edit detected; left the tone ledger untouched: {tones_md}")
+            os.replace(incoming, tones_md)
+    finally:
+        cleanup_incoming(incoming)
     return backup
 
 
 def locate_sample(result, staging):
-    """The audio file arkcli saved for this call: its reported local_path, else the newest audio file in staging."""
-    candidates = []
-    reported = result.get("local_path") if isinstance(result, dict) else None
-    if isinstance(reported, str) and reported:
-        path = Path(reported)
-        if not path.is_absolute():
-            path = Path(staging) / path
+    """Use arkcli's local_path inside its private directory, else the newest staged MP3."""
+    reported = result.get("local_path")
+    candidates = [staging / reported] if isinstance(reported, str) and reported else []
+    candidates += sorted((path for path in staging.rglob("*") if path.suffix.lower() == ".mp3"),
+                         key=lambda path: path.lstat().st_mtime_ns, reverse=True)
+    for path in candidates:
         try:
-            path.resolve().relative_to(Path(staging).resolve())
-            inside = path.is_file()
+            path.resolve().relative_to(staging.resolve())
         except ValueError:
-            inside = False
-        if inside:
-            candidates.append(path)
-    if not candidates:
-        audio = sorted((item for item in Path(staging).rglob("*") if item.is_file() and item.suffix.lower() == ".mp3"),
-                       key=lambda item: item.stat().st_mtime)
-        candidates += audio[-1:]
-    return candidates[0] if candidates and candidates[0].stat().st_size > 0 else None
+            continue
+        if not path.is_symlink() and path.is_file() and path.stat().st_size:
+            return path
+    return None
+
+
+def cleanup_incoming(path):
+    if path is not None:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError as exc:
+            print(f"WARNING: could not remove local temporary file {path}: {exc}", file=sys.stderr)
+
+
+def stage_bytes(destination, data):
+    incoming = destination.with_name(destination.name + ".tmp-" + uuid.uuid4().hex)
+    stream = incoming.open("xb")
+    try:
+        with stream:
+            stream.write(data)
+            stream.flush()
+            os.fsync(stream.fileno())
+    except BaseException:
+        cleanup_incoming(incoming)
+        raise
+    return incoming
+
+
+def publish_new(incoming, destination):
+    """Publish without ever overwriting a file that appeared after the precheck."""
+    if os.name == "nt":
+        os.rename(incoming, destination)  # Windows rename fails if the target exists.
+    else:
+        os.link(incoming, destination)   # On POSIX rename can replace the target; link cannot.
+
+
+def install_sample(tone, data, current):
+    incoming = stage_bytes(tone, data)
+    try:
+        if current is None:
+            publish_new(incoming, tone)
+        else:
+            if revision(regular_file(tone)) != revision(current):
+                raise VoiceError(f"sample changed before it could be replaced: {tone}")
+            os.replace(incoming, tone)
+    finally:
+        cleanup_incoming(incoming)
+
+
+def revision(file_stat):
+    # Access time can change when the old sample is backed up; it is not a revision.
+    if file_stat is not None:
+        return (file_stat.st_dev, file_stat.st_ino, file_stat.st_size,
+                file_stat.st_mtime_ns, file_stat.st_ctime_ns)
+    return None
+
+
+def install_binding(args, plan, row, data, ledger, expected_tone, film, project):
+    tone, tones_md = plan["tone_path"], plan["tones_md"]
+    tone.parent.mkdir(parents=True, exist_ok=True)
+    # Serialize paid runs' local writes; do not hold a project lock while waiting for Ark.
+    with film.path_write_lock(tones_md):
+        if ledger_bytes(tones_md) != ledger.raw:
+            raise VoiceError(f"Concurrent edit detected; left the tone ledger and sample untouched: {tones_md}")
+        current = check_destination(plan, project, ledger, args.no_ledger)
+        if revision(current) != expected_tone:
+            raise VoiceError(f"sample changed during synthesis; left it untouched: {tone}")
+        try:
+            old_tone_backup = film.backup_existing(tone, project) if current is not None else None
+            install_sample(tone, data, current)
+        except (OSError, VoiceError) as exc:
+            raise VoiceError(f"could not install voice sample at {tone}: {exc}") from exc
+        backups = [old_tone_backup]
+        if not args.no_ledger:
+            try:
+                backups.append(write_tones_row(tones_md, plan["character"], row, ledger, film, project))
+            except (Exception, KeyboardInterrupt) as exc:
+                try:
+                    if regular_file(tone) is None or tone.read_bytes() != data:
+                        raise VoiceError(f"sample changed during ledger update: {tone}")
+                    if old_tone_backup is not None:
+                        film.atomic_write_bytes(tone, old_tone_backup.read_bytes())
+                        recovery = f"restored the previous sample from {old_tone_backup}"
+                    else:
+                        tone.unlink()
+                        recovery = "removed the new sample"
+                except Exception as rollback_error:
+                    hint = f" and backup {old_tone_backup}" if old_tone_backup is not None else ""
+                    raise VoiceError(f"could not update the tone ledger ({exc}) and sample rollback failed "
+                                     f"({rollback_error}). Inspect {tone}{hint}") from exc
+                raise VoiceError(f"could not update the tone ledger ({exc}). {recovery}") from exc
+    return backups
+
+
+def keep_recovery(sample, plan, project, unverified):
+    """Publish a recovery copy outside tones/, retaining staging if this also fails."""
+    folder = Path(project) / "back" / "tones"
+    folder.mkdir(parents=True, exist_ok=True)
+    label = "unverified" if unverified else "recovery"
+    recovery = folder / (f"{plan['tone_path'].stem}-{label}-{datetime.now():%Y%m%d-%H%M%S}-"
+                         f"{uuid.uuid4().hex[:12]}.mp3")
+    incoming = stage_bytes(recovery, sample.read_bytes())
+    try:
+        publish_new(incoming, recovery)
+    finally:
+        cleanup_incoming(incoming)
+    return recovery
 
 
 def synthesize(args, plan, summary, film, env, target, project):
+    # Fail closed before a potentially paid call, even when --no-ledger was requested.
+    ledger = read_tone_ledger(plan["tones_md"], project)
+    expected_tone = revision(check_destination(plan, project, ledger, args.no_ledger))
+    character = plan["character"]
+    previous = ledger.rows.get(character) if not args.no_ledger else None
+    voice_spec, version = plan["voice_spec"], 1
+    if previous:
+        cells = previous[1]
+        if voice_spec is None and cells[2] != PLACEHOLDER_SPEC:
+            voice_spec = cells[2]
+        found = re.match(r"v([0-9]{1,12})\b", cells[4])
+        if found:
+            version = int(found.group(1)) + 1
+    relative_tone = Path("tones", plan["tone_path"].name).as_posix()
     staging = Path(tempfile.mkdtemp(prefix="ark-film-voice-"))
+    sample, seconds, keep_staging = None, None, False
     try:
         cli_warning, result = None, {}
         try:
             result = film.run_cli(target, build_argv(plan, staging, False), env)
         except film.CliFailure as exc:
-            # arkcli saves no partial audio, so a complete MP3 in the private staging folder still means
-            # the synthesis finished; the CLI message is kept and reported instead of being discarded.
+            # A locally saved MP3 can survive a late CLI failure; keep the warning for the user.
             cli_warning = str(exc)
+        except KeyboardInterrupt:
+            keep_staging = True
+            raise VoiceError(f"synthesis was interrupted; inspect {staging} for saved audio before retrying") from None
         if not isinstance(result, dict):
             result = {}
-        sample = locate_sample(result, staging)
+        try:
+            sample = locate_sample(result, staging)
+        except (OSError, ValueError, RuntimeError) as exc:
+            keep_staging = True
+            raise VoiceError(f"could not locate the saved sample ({exc}); inspect staging {staging}. "
+                             "Recover any saved audio locally before considering another synthesis.") from exc
         if sample is None:
             raise VoiceError(cli_warning or "arkcli reported success but saved no audio file")
-        seconds = mp3_duration_seconds(sample)
+        data = sample.read_bytes()
+        seconds = mp3_data_duration_seconds(data)
         if seconds is None:
-            keep_unverified(sample, plan, project)
             raise VoiceError("the saved file is not a parsable MP3, so it was not bound to the character"
                              + (f"; arkcli said: {cli_warning}" if cli_warning else ""))
-        previous = read_tones_row(plan["tones_md"], plan["character"])
-        voice_spec = plan["voice_spec"]
-        if voice_spec is None and previous and len(previous) > 2 and previous[2] != PLACEHOLDER_SPEC:
-            voice_spec = previous[2]
-        version = 1
-        if previous and len(previous) > 4:
-            found = re.search(r"\bv(\d+)\b", previous[4])
-            version = int(found.group(1)) + 1 if found else version
-        relative_tone = Path("tones") / (plan["tone_path"].name)
-        note = (f"v{version} · arkcli TTS {plan['model']} · {datetime.now():%Y-%m-%d} · {seconds:g}s · 待试听"
-                + (f" · {args.note}" if args.note else ""))
-        row = tones_row(plan["character"], plan["speaker"], voice_spec, relative_tone.as_posix(), note)
-        plan["tone_path"].parent.mkdir(parents=True, exist_ok=True)
-        old_tone_backup = film.backup_existing(plan["tone_path"], project)
-        backups = [old_tone_backup]
-        incoming = plan["tone_path"].with_name(plan["tone_path"].name + ".tmp-" + uuid.uuid4().hex)
+        fingerprint = hashlib.sha256(data).hexdigest()
+        note = (f"v{version} · arkcli TTS {plan['model']} · {datetime.now():%Y-%m-%d} · {seconds:g}s · "
+                f"sha256={fingerprint} · 待试听" + (f" · {args.note}" if args.note else ""))
+        row = tones_row(character if not args.no_ledger or character not in ledger.rows else "<角色及状态>",
+                        plan["speaker"], voice_spec, relative_tone, note)
+        backups = install_binding(args, plan, row, data, ledger, expected_tone, film, project)
+    except (Exception, KeyboardInterrupt) as exc:
+        if sample is None:
+            raise
         try:
-            shutil.move(str(sample), str(incoming))
-            os.replace(str(incoming), str(plan["tone_path"]))
-        except OSError as exc:
-            raise VoiceError(f"could not install voice sample at {plan['tone_path']}: {exc}") from exc
-        finally:
-            incoming.unlink(missing_ok=True)
-        if not args.no_ledger:
-            try:
-                backups.append(write_tones_row(plan["tones_md"], plan["character"], row, film, project))
-            except Exception as exc:
-                try:
-                    if old_tone_backup is not None:
-                        film.atomic_write_bytes(plan["tone_path"], old_tone_backup.read_bytes())
-                        recovery = "restored the previous sample"
-                    else:
-                        plan["tone_path"].unlink(missing_ok=True)
-                        recovery = "removed the new sample"
-                except Exception as rollback_error:
-                    hint = f" and backup {old_tone_backup}" if old_tone_backup is not None else ""
-                    raise VoiceError(
-                        f"could not update the tone ledger ({exc}) and sample rollback failed "
-                        f"({rollback_error}). Inspect {plan['tone_path']}{hint}"
-                    ) from exc
-                raise VoiceError(f"could not update the tone ledger ({exc}). {recovery}") from exc
-        warning = duration_warning(seconds)
-        if warning:
-            print("WARNING: " + warning, file=sys.stderr)
-        if cli_warning:
-            print("WARNING: arkcli reported a problem although a complete audio file was saved: " + cli_warning, file=sys.stderr)
-        summary.update(mode="confirm", tone_path=str(plan["tone_path"]), bytes=plan["tone_path"].stat().st_size,
-                       duration_s=seconds, duration_ok=warning is None, version=f"v{version}",
-                       tones_md_updated=not args.no_ledger, tones_md=str(plan["tones_md"]), tones_row=row,
-                       backups=[str(item) for item in backups if item], cli_warning=cli_warning,
-                       log_id=result.get("log_id"), usage=result.get("usage"))
-        print(json.dumps(summary, ensure_ascii=False, indent=2))
-        print(f"已保存 {relative_tone.as_posix()}（{seconds:g}s）。请试听；确认后在 tones.md 把“待试听”改为“已确认”，"
-              "分镜请求 JSON 用 @" + relative_tone.as_posix() + " 引用。")
-        return 0
+            recovery = keep_recovery(sample, plan, project, unverified=seconds is None)
+        except (Exception, KeyboardInterrupt) as copy_error:
+            keep_staging = True
+            recovery = f"{sample} (staging retained; could not copy to back/tones: {copy_error})"
+        advice = ("Inspect the saved audio; do not bind it unless verified." if seconds is None
+                  else "Recover this MP3 locally, then manually enroll and audition it; no new synthesis is needed.")
+        raise VoiceError(f"{exc}. Saved audio for recovery: {recovery}. {advice}") from exc
     finally:
-        shutil.rmtree(str(staging), ignore_errors=True)
+        if not keep_staging:
+            shutil.rmtree(staging, ignore_errors=True)
 
-
-def keep_unverified(sample, plan, project):
-    """A paid synthesis whose format cannot be read is kept for manual inspection instead of being deleted."""
-    folder = Path(project) / "back" / "tones"
-    folder.mkdir(parents=True, exist_ok=True)
-    shutil.copy2(str(sample), str(folder / f"{plan['tone_path'].stem}-unverified-{datetime.now():%Y%m%d-%H%M%S}{sample.suffix}"))
+    warning = duration_warning(seconds)
+    if warning:
+        print("WARNING: " + warning, file=sys.stderr)
+    if cli_warning:
+        print("WARNING: arkcli reported a problem although a complete audio file was saved: " + cli_warning, file=sys.stderr)
+    summary.update(mode="confirm", tone_path=str(plan["tone_path"]), bytes=len(data), sha256=fingerprint,
+                   duration_s=seconds, duration_ok=warning is None, version=f"v{version}",
+                   tones_md_updated=not args.no_ledger, tones_md=str(plan["tones_md"]), tones_row=row,
+                   backups=[str(item) for item in backups if item], cli_warning=cli_warning,
+                   log_id=result.get("log_id"), usage=result.get("usage"))
+    print(json.dumps(summary, ensure_ascii=False, indent=2))
+    if args.no_ledger:
+        print(f"已保存 {relative_tone}（{seconds:g}s），未登记，原绑定不变。请先在 tones.md 手工登记（可参考 tones_row；"
+              "同角色的变体使用独立角色状态名），保留 sha256；用户试听通过后再改为“已确认”并用于分镜。")
+    else:
+        print(f"已保存 {relative_tone}（{seconds:g}s）。请试听；确认后在 tones.md 把“待试听”改为“已确认”，"
+              f"保留 sha256，分镜请求 JSON 用 @{relative_tone} 引用。")
+    return 0
 
 
 def main(argv=None):
@@ -399,8 +611,8 @@ def main(argv=None):
     parser.add_argument("--sample-rate", default="24000")
     parser.add_argument("--dry-run", action="store_true", help="arkcli client preview: zero network, nothing written")
     parser.add_argument("--confirm", action="store_true", help="authorize this specific synthesis and the tones.md update")
-    parser.add_argument("--no-ledger", action="store_true", help="with --confirm: save the sample but leave tones.md untouched")
-    parser.add_argument("--note", default="", help="extra text appended to the tones.md note column")
+    parser.add_argument("--no-ledger", action="store_true", help="with --confirm: save to a new, unbound path for manual enrollment")
+    parser.add_argument("--note", default="", help="extra text appended to the note; cannot set audition status or fingerprint")
     args = parser.parse_args(argv)
     if args.dry_run and args.confirm:
         parser.error("--dry-run is a client preview; it takes no --confirm")

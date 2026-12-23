@@ -57,7 +57,7 @@ class FakeArk:
                       catalog("doubao-music", None, "Doubao-音乐大模型", None, outputs=None)],
             "image": [catalog(SEEDREAM, "261028", "Doubao-Seedream-5.5", outputs=("image",)),
                       catalog("doubao-seedream-5-0-pro", "260628", "Doubao-Seedream-5.0-pro", outputs=("image",))],
-            "tts": [catalog("doubao-seed-realtime-1-0", None, "Doubao-Seed-Realtime-1.0", None, inputs=("audio",)),
+            "audio": [catalog("doubao-seed-realtime-1-0", None, "Doubao-Seed-Realtime-1.0", None, inputs=("audio",)),
                     catalog(TTS2, None, "Doubao-语音合成-2.0", None, outputs=("audio",)),
                     catalog("doubao-seed-tts-3-0", None, "Doubao-Seed-TTS-3.0", None, outputs=("audio",)),
                     catalog("doubao-seed-voice-design", None, "Doubao-音色设计", None),
@@ -75,6 +75,8 @@ class FakeArk:
         self.resolved = {"ep-1": resolved("ep-1", "Running", FLASH, "261115", "video"),
                          "ep-2": resolved("ep-2", "Stopped", FLASH, "261115", "video"),
                          "ep-3": resolved("ep-3", "Running", SEEDREAM, "261028", "image")}
+        self.charge_by_profile = {}
+        self.resolved_by_profile = {"plat": self.resolved}
         self.tts_accepted = {"doubao-seed-tts-2.0"}
 
     def __call__(self, target, argv, env):
@@ -90,16 +92,22 @@ class FakeArk:
         if argv[:2] == ["models", "search"]:
             return {"items": self.catalog[argv[argv.index("--modality") + 1]]}
         if argv[:2] == ["api", models.CHARGE_ITEMS]:
+            profile = argv[argv.index("--profile") + 1]
+            assert dict(zip(self.names, self.types))[profile] == "platform"
             page = json.loads(argv[argv.index("--params") + 1])["PageNumber"]
-            items = self.pages[page - 1] if page <= len(self.pages) else []
-            return {"ResponseMetadata": {}, "Result": {"Items": items, "PageNumber": page, "PageSize": 100, "TotalCount": self.total}}
+            pages, total = (self.pages, self.total) if profile == "plat" else self.charge_by_profile[profile]
+            items = pages[page - 1] if page <= len(pages) else []
+            return {"ResponseMetadata": {}, "Result": {"Items": items, "PageNumber": page, "PageSize": 100, "TotalCount": total}}
         if argv[:2] == ["resources", "list"]:
             modality = argv[argv.index("--modality") + 1]
-            profile = argv[argv.index("--profile") + 1] if "--profile" in argv else self.active
+            profile = argv[argv.index("--profile") + 1]
+            assert modality in ("image", "video")
             return {"profile": profile, "type": dict(zip(self.names, self.types)).get(profile), "modality": modality,
                     "items": self.resources.get((profile, modality), []), "current_default": "ep-1", "item_count": 0}
         if argv[:2] == ["resources", "resolve"]:
-            data = self.resolved.get(argv[2])
+            profile = argv[argv.index("--profile") + 1]
+            assert dict(zip(self.names, self.types))[profile] == "platform"
+            data = self.resolved_by_profile.get(profile, {}).get(argv[2])
             if data is None:
                 raise film.CliFailure(f"arkcli exit=1; type=not_found; endpoint {argv[2]} not found", error_type="not_found")
             return data
@@ -164,14 +172,14 @@ class ModelsTests(unittest.TestCase):
     def test_queries_are_read_only_and_force_a_fresh_catalog(self):
         self.listing()
         searches = [call for call in self.ark.calls if call[:2] == ["models", "search"]]
-        self.assertEqual([call[call.index("--modality") + 1] for call in searches], ["video", "image", "tts"])
+        self.assertEqual([call[call.index("--modality") + 1] for call in searches], ["video", "image", "audio"])
         for call in searches:
             self.assertIn("--refresh-cache", call)
             self.assertIn("--include-deprecated", call)  # retired models are listed in their own groups
         params = [json.loads(call[call.index("--params") + 1]) for call in self.ark.calls if call[:2] == ["api", models.CHARGE_ITEMS]]
         self.assertEqual(params, [{"PageNumber": 1, "PageSize": 100, "Fields": ["Base", "SubServices"]}])
-        self.assertNotIn("--profile", next(call for call in self.ark.calls if call[:2] == ["resources", "list"]))
-        self.assertTrue(all("--profile" not in call for call in self.ark.calls))  # the active profile is used as is
+        self.assertTrue(all(call[call.index("--profile") + 1] == "plat" for call in self.ark.calls
+                            if call[0] in ("api", "resources")))  # even the active profile is pinned
         for call in self.ark.calls:
             if call[:1] == ["+gen"]:  # the TTS probe is a zero-network client preview
                 self.assertIn("--dry-run", call)
@@ -182,8 +190,8 @@ class ModelsTests(unittest.TestCase):
         tts = self.listing(("tts",))["modalities"]["tts"]
         self.assertEqual(tts["selectable"], [])
         self.assertEqual(self.names(tts["not_activated"]), [TTS2, AUDIO])
-        self.assertIn("未配置 agent-plan / agent-plan-team profile", tts["not_activated"][0]["reason"])
-        self.assertIn("arkcli 不接受", tts["not_activated"][1]["reason"])
+        self.assertIn("没有可核对的 agent-plan / agent-plan-team profile", tts["not_activated"][0]["reason"])
+        self.assertIn("本机预览未确认可调用名", tts["not_activated"][1]["reason"])
         self.assertEqual(self.names(tts["unverified"]), ["doubao-seed-tts-3-0"])
         self.assertIn("权益列表中没有该模型", tts["unverified"][0]["reason"])
         listed = sum((self.names(rows) for rows in tts.values()), [])
@@ -199,66 +207,74 @@ class ModelsTests(unittest.TestCase):
         self.assertEqual(self.names(tts["manual"]), [AUDIO])
         self.assertEqual((tts["selectable"], tts["not_activated"] and self.names(tts["not_activated"])), ([], [TTS2]))
 
-    def test_plan_profiles_contribute_plan_models_and_make_tts_selectable(self):
+    def test_plan_lists_supported_generation_ids_but_does_not_verify_tts(self):
         self.ark.names, self.ark.types, self.ark.active = ["plat", PLAN], ["platform", "agent-plan"], PLAN
         self.ark.resources[(PLAN, "video")] = [{"id": "doubao-seedance-2.6", "resource_kind": "model", "invocable": True}]
-        self.ark.pages[0][0]["State"] = "Unavailable"
+        self.ark.pages[0][-1] = charge(TTS2, "Available")  # even a matching platform entitlement is not Plan evidence
         report = self.listing()
         video = report["modalities"]["video"]["selectable"]
-        self.assertEqual([(row["id"], row["kind"], row.get("profile")) for row in video],
+        self.assertEqual([(row["id"], row["kind"], row["profile"]) for row in video],
                          [("doubao-seedance-2.6", "plan", PLAN), ("doubao-seedance-2-5-flash-261115", "model", "plat"), ("ep-1", "endpoint", "plat")])
-        tts = report["modalities"]["tts"]["selectable"]
-        self.assertEqual([(row["id"], row["kind"], row.get("profile")) for row in tts], [("doubao-seed-tts-2.0", "plan", PLAN)])
-        switched = [call for call in self.ark.calls if "--profile" in call]
-        self.assertEqual([call[call.index("--profile") + 1] for call in switched], ["plat"] * 6)  # 2 resource lists + 3 resolves + entitlements; the active plan profile is never named
+        self.assertNotIn("resolved_model_id", video[0])  # a bare Plan alias does not prove the public primary version
+        tts = report["modalities"]["tts"]
+        self.assertEqual(tts["selectable"], [])
+        plan_tts = next(row for row in tts["unverified"] if row["model"] == TTS2 and row["profile"] == PLAN)
+        self.assertIn("套餐语音权益未核实", plan_tts["reason"])
+        self.assertEqual(plan_tts["preview_call_id"], "doubao-seed-tts-2.0")
+        self.assertEqual([(row["model"], row["profile"]) for row in tts["manual"]], [(TTS2, "plat")])
+        switched = [call[call.index("--profile") + 1] for call in self.ark.calls if "--profile" in call]
+        self.assertEqual((switched.count("plat"), switched.count(PLAN)), (6, 2))
         self.assertEqual(report["meta"]["plan_profiles"], [PLAN])
-        self.assertEqual(report["meta"]["entitlement_profile"], "plat")  # the account's entitlements, not the plan's
+        self.assertEqual(report["meta"]["entitlement_profile"], "plat")
         code, output, errors = self.run_main(["list"])
         self.assertEqual((code, errors), (0, ""))
-        self.assertIn("账号权益读取自 profile plat", output)
-        self.assertIn("权益 Available（在 profile plat 上核对）", output)
-        code, output, errors = self.run_main(["select", "--project-root", str(self.project), "--tts", "doubao-seed-tts-2.0",
-                                              "--video", "doubao-seedance-2.6", "--video", "ep-1", "--video", "doubao-seedance-2-5-flash-261115"])
+        self.assertIn("平台账号权益（逐 profile 核对，仅在该 profile 生效）：plat", output)
+        root = ["select", "--project-root", str(self.project)]
+        code, _, errors = self.run_main(root + ["--profile", PLAN, "--tts", "doubao-seed-tts-2.0"])
+        self.assertEqual(code, 1)
+        self.assertIn("套餐语音权益未核实", errors)
+        self.assertFalse(film.model_selection_path(self.project).exists())
+        code, output, errors = self.run_main(root + ["--video", "doubao-seedance-2.6", "--video", "ep-1", "--video", "doubao-seedance-2-5-flash-261115"])
         self.assertEqual((code, errors), (0, ""))
         self.assertIn(f"执行器自动以 `--profile {PLAN}` 调用", output)
-        chosen = {kind: {model_id: item["profile"] for model_id, item in entry["choices"].items()}
-                  for kind, entry in film.load_model_selection(self.project)["models"].items()}
-        self.assertEqual(chosen, {"video": {"doubao-seedance-2.6": PLAN, "ep-1": "plat", "doubao-seedance-2-5-flash-261115": "plat"},
-                                  "tts": {"doubao-seed-tts-2.0": PLAN}})
-        self.assertEqual(film.check_model_selection(self.project, "tts", "doubao-seed-tts-2.0"), PLAN)
-        self.assertEqual(film.check_model_selection(self.project, "video", "ep-1"), "plat")  # the platform endpoint stays on its own profile
-        self.assertEqual(film.check_model_selection(self.project, "video", "doubao-seedance-2-5-flash-261115"), "plat")  # a model ID runs where its entitlement was read
+        chosen = film.load_model_selection(self.project)["models"]["video"]["choices"]
+        self.assertEqual({call: item["profile"] for call, item in chosen.items()},
+                         {"doubao-seedance-2.6": PLAN, "ep-1": "plat", "doubao-seedance-2-5-flash-261115": "plat"})
+        self.assertNotIn("resolved_model_id", chosen["doubao-seedance-2.6"])
+        self.assertEqual(film.check_model_selection(self.project, "video", "ep-1"), "plat")
+        self.assertEqual(film.check_model_selection(self.project, "video", "doubao-seedance-2-5-flash-261115"), "plat")
 
     def test_without_a_platform_profile_the_plan_lists_only_what_it_offers(self):
         self.ark.names, self.ark.types, self.ark.active = [PLAN], ["agent-plan"], PLAN
         self.ark.resources[(PLAN, "video")] = [{"id": "doubao-seedance-2.6", "resource_kind": "model", "invocable": True}]
-        self.ark.fail = {lambda argv: argv[:2] == ["api", models.CHARGE_ITEMS]: film.CliFailure("arkcli exit=1; type=auth; plan keys cannot read entitlements")}
         report = self.listing(("video",))
         video = report["modalities"]["video"]
         self.assertEqual([(row["id"], row["kind"], row["profile"]) for row in video["selectable"]], [("doubao-seedance-2.6", "plan", PLAN)])
-        self.assertEqual([(row["model"], row["reason"]) for row in video["unverified"]],
-                         [(FLASH, "权益查询失败或未登录"), ("doubao-seedance-9-0", "权益查询失败或未登录")])  # the plan lists neither and the account could not be asked
-        self.assertTrue(all("--profile" not in call for call in self.ark.calls))  # there is no other profile to name
-        self.assertEqual((report["meta"]["entitlement_profile"], report["meta"]["failures"][0]["step"]), (None, "charge items"))
+        self.assertEqual(self.names(video["unverified"]), [FLASH, "doubao-seedance-9-0"])
+        self.assertTrue(all("没有可核对权益的 platform profile" in row["reason"] for row in video["unverified"]))
+        self.assertFalse(any(call[:2] == ["api", models.CHARGE_ITEMS] for call in self.ark.calls))
+        self.assertEqual((report["meta"]["entitlement_by_profile"], report["meta"]["failures"]), ({}, []))
 
     def test_a_model_listed_by_a_plan_whose_resource_query_failed_stays_unverified(self):
         self.ark.names, self.ark.types = ["plat", PLAN], ["platform", "agent-plan"]
         self.ark.pages[0][1]["State"] = "Unavailable"
-        self.ark.fail = {lambda argv: argv[:2] == ["resources", "list"] and "--profile" in argv: film.CliFailure("exit=1; plan tier missing")}
+        self.ark.fail = {lambda argv: argv[:2] == ["resources", "list"] and PLAN in argv: film.CliFailure("exit=1; plan tier missing")}
         video = self.listing(("video",))["modalities"]["video"]
-        reasons = {row["model"]: row["reason"] for row in video["unverified"]}
+        reasons = {row["model"]: row["reason"] for row in video["unverified"] if row.get("profile") == PLAN}
         self.assertEqual(reasons[FLASH], "套餐 profile 的资源查询失败")
-        self.assertEqual(reasons[PRO], "套餐 profile 的资源查询失败")  # the plan that failed might be what offers it
-        self.assertEqual((video["selectable"], self.names(video["not_activated"])), ([], []))
+        self.assertEqual(reasons[PRO], "套餐 profile 的资源查询失败")
+        self.assertEqual(video["selectable"], [])
+        self.assertEqual([(row["model"], row["profile"]) for row in video["not_activated"]], [(PRO, "plat"), (FLASH, "plat")])
 
     def test_a_failed_step_leaves_its_evidence_unknown(self):
         self.ark.fail = {lambda argv: argv[:2] == ["api", models.CHARGE_ITEMS]: film.CliFailure("arkcli exit=1; type=error; expired")}
         report = self.listing(("video",))
         video = report["modalities"]["video"]
         self.assertEqual((video["selectable"], video["not_activated"]), ([], []))
-        self.assertEqual(self.names(video["unverified"]), [PRO, FLASH, "doubao-seedance-9-0"])
-        self.assertTrue(all(row["reason"] == "权益查询失败或未登录" for row in video["unverified"]))
-        self.assertEqual(report["meta"]["failures"], [{"step": "charge items", "error": "arkcli exit=1; type=error; expired"}])
+        models_only = [row for row in video["unverified"] if not row["id"].startswith("ep-")]
+        self.assertEqual(self.names(models_only), [PRO, FLASH, "doubao-seedance-9-0"])
+        self.assertTrue(all(row["reason"] == "权益查询失败或未登录" for row in models_only))
+        self.assertEqual(report["meta"]["failures"], [{"step": "charge items [plat]", "error": "arkcli exit=1; type=error; expired"}])
         code, output, _ = self.run_main(["list", "--modality", "video"])
         self.assertEqual((code, "失败 charge items" in output), (2, True))
 
@@ -288,17 +304,17 @@ class ModelsTests(unittest.TestCase):
 
     def test_entitlement_pages_are_read_until_the_recorded_total(self):
         self.ark.pages = [self.ark.pages[0][:2], self.ark.pages[0][2:]]
-        states = models.Cli(film).charge_items()["states"]
+        states = models.Cli(film).charge_items("plat")["states"]
         self.assertEqual(len(states), 5)
         self.assertEqual([json.loads(call[call.index("--params") + 1])["PageNumber"]
                           for call in self.ark.calls if call[:2] == ["api", models.CHARGE_ITEMS]], [1, 2])
         self.ark.calls.clear()
         self.ark.total = 7  # the pages stop short of the recorded total
         cli = models.Cli(film)
-        self.assertIsNone(cli.charge_items())
+        self.assertIsNone(cli.charge_items("plat"))
         self.assertIn("不完整", cli.failures[0]["error"])
         self.ark.total, self.ark.pages = 2, [[charge(PRO, "Available")], [charge(PRO, "Unavailable")]]
-        self.assertEqual(models.Cli(film).charge_items()["states"][PRO]["state"], "Conflict")
+        self.assertEqual(models.Cli(film).charge_items("plat")["states"][PRO]["state"], "Conflict")
 
     def test_list_json_omits_internal_evidence_and_exits_zero_when_complete(self):
         code, output, errors = self.run_main(["list", "--json"])
@@ -336,7 +352,7 @@ class ModelsTests(unittest.TestCase):
         self.assertIn("默认 `ep-1`", output)
         selection = film.load_model_selection(self.project)
         self.assertEqual(selection["schema"], "arkcli-film.models.v1")
-        name = {"model": FLASH, "display_name": "Doubao-Seedance-2.5-flash"}
+        name = {"model": FLASH, "display_name": "Doubao-Seedance-2.5-flash", "resolved_model_id": FLASH + "-261115"}
         video = dict(selection["models"]["video"], verified_at="<time>")
         self.assertEqual(video, {
             "default": "ep-1", "allowed": ["ep-1", "doubao-seedance-2-5-flash-261115"], "verified_at": "<time>",
@@ -348,7 +364,7 @@ class ModelsTests(unittest.TestCase):
             self.assertEqual(film.check_model_selection(self.project, "video", "ep-1", given), expected)
         with self.assertRaisesRegex(film.ModelNotSelected, "was selected on profile 'plat', not 'other'"):
             film.check_model_selection(self.project, "video", "ep-1", "other")
-        plan = film.plan_request({"model": "doubao-seedream-5-5-261028", "prompt": "x"}, "image", self.project)
+        plan = film.plan_request({"model": "doubao-seedream-5-5-261028", "prompt": "x", "size": "1.5K"}, "image", self.project)
         self.assertEqual((plan["route"], plan["profile"], plan["argv"][:2]), ("api", "plat", ["--profile", "plat"]))
         for kind, model in (("video", "ep-2"), ("video", "doubao-seedance-2-6-261115"), ("image", "ep-1"), ("tts", "doubao-seed-tts-2.0")):
             with self.subTest(kind=kind, model=model), self.assertRaises(film.ModelNotSelected):
@@ -391,11 +407,43 @@ class ModelsTests(unittest.TestCase):
         errors = attempt(resolved("ep-9", "Stopped", FLASH, "261115", "video"), False)
         self.assertIn("接入点状态为 Stopped", errors)
         errors = attempt(resolved("ep-9", "Running", PRO, "261215", "video"), False)  # official, but not activated
-        self.assertIn("不是官方在售且权益 Available 的模型", errors)
+        self.assertIn("该 profile 的模型权益未核实为 Available", errors)
         attempt(resolved("ep-9", "Running", SEEDREAM, "261028", "image"), False)  # another modality
         errors = attempt(None, False)  # not resolvable on this identity
-        self.assertIn("无法解析", errors)
+        self.assertIn("未能解析", errors)
         self.assertEqual(film.load_model_selection(self.project)["models"]["video"]["default"], "ep-9")  # refusals never write
+
+    def test_endpoint_entitlement_does_not_cross_profiles_and_selection_keeps_version(self):
+        ark = self.ark
+        ark.names.append("tenant-b")
+        ark.types.append("platform")
+        ark.resources["tenant-b", "video"] = [{"id": "ep-b", "resource_kind": "endpoint", "invocable": True}]
+        ark.resolved_by_profile["tenant-b"] = {"ep-b": resolved("ep-b", "Running", FLASH, "261115", "video")}
+        ark.charge_by_profile["tenant-b"] = ([[charge(FLASH, "Unavailable")]], 1)
+        groups = self.listing(("video",))["modalities"]["video"]
+        self.assertNotIn("ep-b", [row["id"] for row in groups["selectable"]])
+        self.assertIn("ep-b", [row["id"] for row in groups["unverified"]])
+        common = ["--project-root", str(self.project)]
+        code, _, errors = self.run_main(["select", "--video", "ep-b", *common])
+        self.assertEqual(code, 1)
+        self.assertIn("Unavailable", errors)
+        self.assertFalse(film.model_selection_path(self.project).exists())
+        ark.charge_by_profile["tenant-b"] = ([[charge(FLASH, "Available")]], 1)
+        ark.pages[0][1] = charge(FLASH, "Unavailable")
+        code, _, errors = self.run_main(["select", "--video", FLASH + "-261115", *common])
+        self.assertEqual(code, 1)
+        self.assertIn("--profile", errors)
+        code, _, errors = self.run_main(["select", "--profile", "tenant-b", "--video", "ep-b", *common])
+        self.assertEqual(code, 0, errors)
+        choice = film.load_model_selection(self.project)["models"]["video"]["choices"]["ep-b"]
+        self.assertEqual((choice["profile"], choice["resolved_model_id"]), ("tenant-b", FLASH + "-261115"))
+
+    def test_explicit_endpoint_cannot_substitute_family_entitlement_for_exact_version(self):
+        self.ark.resolved["ep-old"] = resolved("ep-old", "Running", FLASH, "260101", "video")
+        code, _, errors = self.run_main(["select", "--video", "ep-old", "--project-root", str(self.project)])
+        self.assertEqual(code, 1)
+        self.assertIn(FLASH + "-260101", errors)
+        self.assertFalse(film.model_selection_path(self.project).exists())
 
     def test_an_unreadable_selection_blocks_instead_of_falling_back_to_any_model(self):
         path = film.model_selection_path(self.project)

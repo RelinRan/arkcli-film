@@ -1,3 +1,4 @@
+import hashlib
 import importlib.util
 import io
 import json
@@ -16,6 +17,15 @@ spec = importlib.util.spec_from_file_location("ark_film_preflight", SCRIPTS / "a
 preflight = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(preflight)
 
+SEEDANCE_25 = "doubao-seedance-2-5-260628"
+SEEDANCE_26 = "doubao-seedance-2-6-261215"
+SEEDANCE_20 = "doubao-seedance-2-0-fast-260128"
+ARK_DOC = "https://ark.volcengine.com/region:cn-beijing/docs/create-video-generation-task-api"
+
+
+def sha256(path):
+    return hashlib.sha256(path.read_bytes()).hexdigest()
+
 
 class PreflightTests(unittest.TestCase):
     def setUp(self):
@@ -29,7 +39,8 @@ class PreflightTests(unittest.TestCase):
         self.shot = self.root / "storyboard/EP001-S001-002.md"
         # The project's recorded model selection (settings/models.json), as ark_film_models.py select writes it.
         self.selection = self.write("settings/models.json", json.dumps({"schema": "arkcli-film.models.v1", "models": {
-            "video": {"default": "model-test", "allowed": ["model-test", "ep-test"]},
+            "video": {"default": "model-test", "allowed": ["model-test", "ep-test"],
+                      "choices": {"model-test": {"resolved_model_id": SEEDANCE_25}}},
             "tts": {"default": "doubao-seed-tts-2.0", "allowed": ["doubao-seed-tts-2.0"]}}}))
         self.refresh()
 
@@ -58,15 +69,16 @@ class PreflightTests(unittest.TestCase):
             voice.append("| 不适用 | — | — | — | — | — |")
         return "## 资产绑定\n\n" + "\n".join(binding) + "\n\n## 音色绑定\n\n" + "\n".join(voice) + "\n\n"
 
-    def refresh(self, gate="通过", extra="", relay="不适用", heading="视频提示词", tables=True, records_heading="## 生成记录"):
+    def refresh(self, gate="通过", extra="", relay="不适用", heading="视频提示词", tables=True,
+                records_heading="## 生成记录", header="", request_heading="请求 JSON"):
         prompt = self.body["content"][0]["text"]
         self.write(self.shot.relative_to(self.root), (
             "# EP001-S001-002\n- 剧本：`screenplay/episode-001.md` / EP001-S001\n"
             f"- 时长：{self.body.get('duration', 5)} 秒\n"
-            "- 资产：`assets/character.md` / [C01]\n- 接力：" + relay + "\n"
+            "- 资产：`assets/character.md` / [C01]\n- 接力：" + relay + "\n" + header
             + (self.binding_tables(self.body) if tables else "")
             + "## " + heading + "\n\n[SEEDANCE]提示词：" + prompt + "\n\n"
-            "## 请求 JSON\n```json\n" + json.dumps(self.body, ensure_ascii=False) + "\n```\n"
+            "## " + request_heading + "\n```json\n" + json.dumps(self.body, ensure_ascii=False) + "\n```\n"
             "## 汇合门\n| 检查项 | 结论 |\n|---|---|\n"
             f"| 参考图 | {gate} |\n| 角色音色 | {gate} |\n| 提示词与请求 JSON | {gate} |\n| 接力 | {gate} |\n"
             + records_heading + "\n" + extra))
@@ -74,20 +86,30 @@ class PreflightTests(unittest.TestCase):
     def media(self, kind="image", role=None, url=None):
         field = kind + "_url"
         self.body["content"].append({"type": field, field: {"url": url or "@reference/characters/C01.png"},
-                                      "role": role or {"image": "reference_image", "audio": "reference_audio"}[kind]})
+                                      "role": role or {"image": "reference_image", "audio": "reference_audio",
+                                                       "video": "reference_video"}[kind]})
         self.refresh()
 
     def image(self, reviewed=True):
-        self.write("reference/characters/C01.png", b"test-image")
-        self.write("reference/characters/C01.md", "- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：" + ("已验收" if reviewed else "待生成") + "\n")
+        image = self.write("reference/characters/C01.png", b"test-image")
+        review = "已验收\n- 文件指纹：" + sha256(image) if reviewed else "待生成"
+        self.write("reference/characters/C01.md", "- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：" + review + "\n")
         self.media()
+        return image
 
-    def audio(self, note="v1 · 已确认", path="tones/林云舟.mp3"):
+    def audio(self, note="v1 · 已确认", path="tones/林云舟.mp3", fingerprint=True):
         self.body["content"][0]["text"] = "林云舟，中低音，只参考音频1的音色。画面无字幕。"
-        self.write(path, (b"\xff\xfb\x90\x64" + bytes(413)) * 230)
+        audio = self.write(path, (b"\xff\xfb\x90\x64" + bytes(413)) * 230)
+        if fingerprint:
+            note += " · sha256=" + sha256(audio)
         self.write("tones/tones.md", "| character | speaker_id | voice_spec | tone_path | note |\n|---|---|---|---|---|\n"
                    f"| 林云舟 | test | 中低音 | `{path}` | {note} |\n")
         self.media("audio", url="@" + path)
+        return audio
+
+    @staticmethod
+    def duration_label(model="model-test", mode="normal", span="4-8 秒", source=ARK_DOC, when="2026-12-23"):
+        return f"- 时长核验：已核验 | {model} | {mode} | {span} | {source} | {when}\n"
 
     def check(self, **kwargs):
         return preflight.check_project(self.root, [self.shot], **kwargs)
@@ -117,6 +139,13 @@ class PreflightTests(unittest.TestCase):
             self.assertTrue(preflight.check_project(self.root, [self.shot], film=film)["ok"])
         self.assertEqual(before, {p: p.read_bytes() for p in self.root.rglob("*") if p.is_file()})
 
+    def test_executor_and_preflight_must_use_the_same_request_revision(self):
+        self.assertTrue(self.check(expected_request=self.body)["ok"])
+        changed = dict(self.body, duration=31)
+        report = self.check(expected_request=changed)
+        self.assertFalse(report["ok"])
+        self.assertIn("request changed before preflight", report["issues"][-1]["message"])
+
     def test_only_a_video_model_the_user_selected_passes(self):
         self.assertTrue(self.check()["ok"], self.check())
         self.body["model"] = "doubao-seedance-2-6-261215"
@@ -134,13 +163,15 @@ class PreflightTests(unittest.TestCase):
 
     def test_duration_limits_come_from_the_selected_model_or_endpoint(self):
         flash = "doubao-seedance-2-5-flash-261115"
-        fast = "doubao-seedance-2-0-fast-260128"
+        fast = SEEDANCE_20
         self.selection.write_text(json.dumps({"models": {"video": {
-            "allowed": [flash, fast, "ep-test"], "choices": {"ep-test": {"model": "doubao-seedance-2-5-flash"}}
+            "allowed": [flash, fast, "ep-test"], "choices": {
+                "ep-test": {"model": "doubao-seedance-2-5-flash", "resolved_model_id": fast}
+            }
         }}}), encoding="utf-8")
         for model, seconds, valid in ((flash, 3, False), (flash, 4, True), (flash, 30, True),
                                       (flash, 31, False), (fast, 15, True), (fast, 16, False),
-                                      ("ep-test", 30, True), ("ep-test", 31, False)):
+                                      ("ep-test", 15, True), ("ep-test", 16, False)):
             with self.subTest(model=model, seconds=seconds):
                 self.body.update(model=model, duration=seconds)
                 self.refresh()
@@ -172,16 +203,90 @@ class PreflightTests(unittest.TestCase):
         self.edit("- 时长：6 秒\n", "")
         self.assertEqual(self.codes(), {"shot_duration"})
 
-    def test_unknown_duration_rule_and_explicit_edit_are_flagged_for_review(self):
-        result = self.check()
-        self.assertTrue(result["ok"])
-        self.assertIn("duration_review", {issue["code"] for issue in result["issues"]})
-        self.body.update(omni_reference_task_type="edit")
-        self.refresh()
+    def test_endpoint_without_exact_model_must_be_reselected(self):
+        self.body["model"] = "ep-test"
+        for resolved in ({}, {"resolved_model_id": "doubao-seedance-2-5"}):
+            self.selection.write_text(json.dumps({"models": {"video": {"allowed": ["ep-test"], "choices": {
+                "ep-test": {"model": "doubao-seedance-2-5", **resolved}}}}}), encoding="utf-8")
+            self.refresh(header=self.duration_label(model=SEEDANCE_25))
+            self.assertIn("duration_model", self.codes())
+        self.selection.write_text(json.dumps({"models": {"video": {"allowed": ["ep-test"], "choices": {
+            "ep-test": {"resolved_model_id": "custom-video-123456"}}}}}), encoding="utf-8")
+        self.refresh(header=self.duration_label(model="custom-video-123456"))
+        self.assertTrue(self.check()["ok"], self.check())
+
+    def test_unknown_duration_requires_exact_model_mode_range_and_official_doc(self):
+        self.selection.write_text(json.dumps({"models": {"video": {"allowed": ["model-test"]}}}), encoding="utf-8")
+        self.assertEqual(self.codes(), {"duration_unverified"})
+        for label in (self.duration_label(model=SEEDANCE_25), self.duration_label(mode="strict"),
+                      self.duration_label(span="8-4 秒"), self.duration_label(span="4-0 秒"),
+                      self.duration_label(when="2026-02-29"), self.duration_label(when="20261223"),
+                      self.duration_label(source=ARK_DOC.replace("https:", "http:")),
+                      self.duration_label(source=ARK_DOC.replace("ark.volcengine.com", "ark.volcengine.com.example.invalid")),
+                      self.duration_label(source=ARK_DOC.replace("ark.volcengine.com", "stranger@ark.volcengine.com")),
+                      self.duration_label() * 2):
+            with self.subTest(label=label):
+                self.refresh(header=label)
+                self.assertEqual(self.codes(), {"duration_unverified"})
+        self.refresh(header=self.duration_label())
+        self.assertTrue(self.check()["ok"], self.check())
+        self.body.update(duration=9)
+        self.refresh(header=self.duration_label())
         self.assertEqual(self.codes(), {"video_duration"})
-        self.body.update(duration=-1)
+
+    def test_known_duration_range_cannot_override_pending_or_out_of_range(self):
+        self.refresh(header="- 时长核验：待核验\n")
+        self.assertEqual(self.codes(), {"duration_unverified"})
+        self.body.update(duration=31)
+        self.refresh(header=self.duration_label(model=SEEDANCE_25, span="4-60 秒"))
+        self.assertEqual(self.codes(), {"video_duration"})
+
+    def test_explicit_edit_is_a_separate_checked_duration_mode(self):
+        self.body.update(omni_reference_task_type="edit", duration=-1, ratio="adaptive")
         self.refresh()
+        self.assertEqual(self.codes(), {"video_task_source"})
+        self.media("video", url="https://example.invalid/source.mp4")
+        self.assertTrue(self.check()["ok"], self.check())
         self.assertIn("Video edit inherits the source length", str(self.check()["issues"]))
+        self.refresh(header=self.duration_label(model=SEEDANCE_25, mode="edit", span="-1"))
+        self.assertTrue(self.check()["ok"], self.check())
+        self.refresh(header=self.duration_label(model=SEEDANCE_25, mode="edit"))
+        self.assertEqual(self.codes(), {"duration_unverified"})
+        for duration in (None, False, -1.0, 5):
+            self.body.update(duration=duration)
+            self.refresh()
+            self.assertEqual(self.codes(), {"video_duration"})
+        self.body.update(duration=-1, ratio="16:9")
+        self.refresh()
+        self.assertEqual(self.codes(), {"video_ratio"})
+        self.body.pop("ratio")
+        self.refresh()
+        self.assertEqual(self.codes(), {"video_ratio"})
+        for model, valid in ((SEEDANCE_26, True), (SEEDANCE_20, False), ("model-test", False)):
+            with self.subTest(model=model):
+                self.body.update(model=model, ratio="adaptive")
+                self.selection.write_text(json.dumps({"models": {"video": {"allowed": [model]}}}), encoding="utf-8")
+                self.refresh()
+                self.assertEqual(self.codes(), set() if valid else {"video_task_model"})
+
+    def test_extend_needs_reference_video_and_model_specific_ratio(self):
+        self.body.update(omni_reference_task_type="extend", ratio="adaptive")
+        self.refresh()
+        self.assertEqual(self.codes(), {"video_task_source"})
+        self.media("video", url="https://example.invalid/source.mp4")
+        self.assertTrue(self.check()["ok"], self.check())
+        self.body.update(ratio="16:9")
+        self.refresh()
+        self.assertEqual(self.codes(), {"video_ratio"})
+        for model in (SEEDANCE_26, SEEDANCE_20, "model-test"):
+            with self.subTest(model=model):
+                self.body.update(model=model)
+                self.selection.write_text(json.dumps({"models": {"video": {"allowed": [model]}}}), encoding="utf-8")
+                self.refresh(header=self.duration_label(model=model, mode="extend"))
+                self.assertEqual(self.codes(), {"video_task_model"} if model == SEEDANCE_20 else set())
+                if model == "model-test":
+                    self.refresh(header=self.duration_label(model=model, mode="reference"))
+                    self.assertEqual(self.codes(), {"duration_unverified"})
 
     def test_asset_duplicates_and_missing_ids(self):
         self.write("assets/props.md", "## C01 同名ID\n")
@@ -277,9 +382,9 @@ class PreflightTests(unittest.TestCase):
 
     def test_two_speakers_are_bound_one_row_each(self):
         self.audio()
-        self.write("tones/赵岚.mp3", (b"\xff\xfb\x90\x64" + bytes(413)) * 230)
+        audio = self.write("tones/赵岚.mp3", (b"\xff\xfb\x90\x64" + bytes(413)) * 230)
         with open(self.root / "tones/tones.md", "a", encoding="utf-8") as ledger:
-            ledger.write("| 赵岚 | test2 | 清亮偏快 | `tones/赵岚.mp3` | v1 · 已确认 |\n")
+            ledger.write(f"| 赵岚 | test2 | 清亮偏快 | `tones/赵岚.mp3` | v1 · 已确认 · sha256={sha256(audio)} |\n")
         self.body["content"][0]["text"] = "林云舟，中低音，只参考音频1的音色。赵岚，清亮偏快，只参考音频2的音色。"
         self.body["content"].append({"type": "audio_url", "audio_url": {"url": "@tones/赵岚.mp3"}, "role": "reference_audio"})
         self.refresh()
@@ -291,11 +396,21 @@ class PreflightTests(unittest.TestCase):
         self.media()
         self.assertIn("request_invalid", self.codes())
 
-    def test_image_review_status_is_required(self):
-        self.image(reviewed=False)
+    def test_image_review_status_and_current_hash_are_required(self):
+        image = self.image(reviewed=False)
         self.assertIn("image_unreviewed", self.codes())
-        self.write("reference/characters/C01.md", "- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：已验收\n")
+        review = "- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：已验收\n"
+        self.write("reference/characters/C01.md", review)
+        self.assertEqual(self.codes(), {"image_fingerprint"})
+        digest = sha256(image).upper()
+        for lines in (f"## 非验收\n- 文件指纹：{digest}\n", f"~~~md\n- 文件指纹：{digest}\n~~~\n",
+                      f"- 文件指纹：{digest}\n- 文件指纹：invalid\n"):
+            self.write("reference/characters/C01.md", review + lines)
+            self.assertEqual(self.codes(), {"image_fingerprint"})
+        self.write("reference/characters/C01.md", review + f"- 文件指纹:{digest}\n")
         self.assertTrue(self.check()["ok"])
+        image.write_bytes(b"replaced image")
+        self.assertEqual(self.codes(), {"image_fingerprint"})
 
     def test_reference_sidecar_cannot_claim_another_asset(self):
         self.image()
@@ -316,6 +431,19 @@ class PreflightTests(unittest.TestCase):
                 self.body["content"] = self.body["content"][:1]
                 self.audio(note=note)
                 self.assertIn("tone_unconfirmed", self.codes())
+
+    def test_tone_sha256_must_match_reviewed_bytes_and_be_unambiguous(self):
+        for note in ("已确认", "已确认 · sha256=bad", "已确认 · sha256=" + "a" * 65):
+            self.body["content"] = self.body["content"][:1]
+            self.audio(note=note, fingerprint=False)
+            self.assertEqual(self.codes(), {"tone_fingerprint"})
+        self.body["content"] = self.body["content"][:1]
+        tone = self.audio()
+        tone.write_bytes(tone.read_bytes() + b"replacement")
+        self.assertEqual(self.codes(), {"tone_fingerprint"})
+        self.body["content"] = self.body["content"][:1]
+        self.audio(note="已确认 · sha256=malformed")
+        self.assertEqual(self.codes(), {"tone_fingerprint"})
 
     def test_duplicate_ledger_bindings_are_rejected(self):
         self.audio()
@@ -338,21 +466,94 @@ class PreflightTests(unittest.TestCase):
         self.refresh()
         self.assertIn("audio_frame_conflict", self.codes())
 
-    def test_strict_frame_alone_passes(self):
+    def test_seedance_25_strict_frame_only_allows_adaptive_or_omitted_ratio(self):
         self.image()
         self.body["content"][-1]["role"] = "first_frame"
         self.refresh()
-        self.assertTrue(self.check()["ok"])
+        self.assertTrue(self.check()["ok"], self.check())
+        for ratio, expected in (("adaptive", set()), ("16:9", {"video_ratio"}), (None, {"video_ratio"})):
+            self.body.update(ratio=ratio)
+            self.refresh()
+            self.assertEqual(self.codes(), expected)
+        self.body["content"][-1].pop("role")  # Ark's implicit strict first-frame input
+        self.body.update(ratio="16:9")
+        self.refresh()
+        self.assertEqual(self.codes(), {"video_ratio"})
+
+    def relay_fixture(self, reviewed=True):
+        previous = "EP001-S001-001"
+        frame = self.write(f"reference/relay/{previous}-L.png", b"frame")
+        video = self.write(f"video/{previous}.mp4", b"video")
+        review = "## 媒体验收\n- 状态：" + ("已验收" if reviewed else "待验收") + "\n"
+        if reviewed:
+            review += f"- 文件指纹：{sha256(video)}\n- 尾帧指纹：{sha256(frame)}\n"
+        prior = self.write(f"storyboard/{previous}.md", review)
+        self.media(url=f"@reference/relay/{previous}-L.png", role="first_frame")
+        return prior, video, frame
 
     def test_relay_requires_previous_video_and_review(self):
-        previous = "EP001-S001-001"
-        self.write(f"reference/relay/{previous}-L.png", b"frame")
-        self.write(f"storyboard/{previous}.md", "## 媒体验收\n- 状态：待验收\n")
-        self.media(url=f"@reference/relay/{previous}-L.png", role="first_frame")
+        prior, video, frame = self.relay_fixture(reviewed=False)
+        video.unlink()
         self.assertTrue({"relay_unreviewed", "relay_video"}.issubset(self.codes()))
-        self.write(f"storyboard/{previous}.md", "## 媒体验收\n- 状态：已验收\n")
-        self.write(f"video/{previous}.mp4", b"video")
-        self.assertTrue(self.check()["ok"])
+        video.write_bytes(b"video")
+        prior.write_text("## 媒体验收\n- 状态：已验收\n", encoding="utf-8")
+        self.assertEqual(self.codes(), {"relay_frame_fingerprint", "relay_video_fingerprint"})
+        prior.write_text(f"## 媒体验收\n- 状态：已验收\n- 文件指纹：{sha256(video)}\n- 尾帧指纹：{sha256(frame)}\n", encoding="utf-8")
+        self.assertTrue(self.check()["ok"], self.check())
+        frame.write_bytes(b"replaced frame")
+        self.assertEqual(self.codes(), {"relay_frame_fingerprint"})
+        video.write_bytes(b"replaced video")
+        self.assertEqual(self.codes(), {"relay_frame_fingerprint", "relay_video_fingerprint"})
+
+    def test_outgoing_relay_declaration_matches_boolean_return_last_frame(self):
+        for label, enabled, valid in (("不适用", None, True), ("不适用", False, True), ("不适用", True, False),
+                                      ("供 EP001-S001-003 使用本镜尾帧", True, True), ("用户明确要求尾帧", True, True),
+                                      ("供 EP001-S001-003 使用本镜尾帧", False, False), ("用户明确要求尾帧", None, False),
+                                      ("供 EP001-S001-003 使用本镜尾帧", 1, False), ("供 EP001-S001-002 使用本镜尾帧", True, False),
+                                      ("待定", False, False)):
+            with self.subTest(label=label, enabled=enabled):
+                if enabled is None:
+                    self.body.pop("return_last_frame", None)
+                else:
+                    self.body.update(return_last_frame=enabled)
+                self.refresh(header=f"- 输出接力：{label}\n")
+                self.assertEqual(self.codes(), set() if valid else {"output_relay"})
+        self.body.update(return_last_frame=True)
+        self.refresh()  # Legacy shots can omit the declaration.
+        self.assertTrue(self.check()["ok"], self.check())
+
+    def write_generation(self, path, serial, kind, outputs, status="completed", archive=False, fingerprints=True):
+        film = preflight.load_sibling("ark_film_generate")
+        with film.MarkdownLedger(path) as ledger:
+            row = {"record_id": f"00000000-0000-0000-0000-{serial:012d}", "generation_number": str(serial),
+                   "kind": kind, "status": status, "request": {}, "response": {}, "saved_files": list(map(str, outputs))}
+            if archive:
+                row["recovery_dir"] = str(self.root / "back/recovered" / row["record_id"])
+            if fingerprints:
+                row["saved_file_sha256"] = {str(output): sha256(output) for output in outputs}
+            ledger.save(row)
+
+    def test_reference_image_must_match_latest_canonical_generation(self):
+        image = self.image()
+        sidecar = image.with_suffix(".md")
+        self.write_generation(sidecar, 1, "image", [image])
+        film = preflight.load_sibling("ark_film_generate")
+        with mock.patch.object(film.MarkdownLedger, "__enter__", side_effect=AssertionError("preflight must not lock")):
+            self.assertTrue(self.check(film=film)["ok"], self.check(film=film))
+        variant = self.write("reference/characters/C01-02.webp", b"new image")
+        self.write_generation(sidecar, 2, "image", [variant], status="download_failed")
+        self.write_generation(sidecar, 3, "image", [variant], archive=True)
+        self.write_generation(sidecar, 4, "image", [variant], fingerprints=False)
+        self.assertTrue(self.check()["ok"], self.check())
+        self.write_generation(sidecar, 5, "image", [variant], status="partial")
+        self.assertEqual(self.codes(), {"media_generation_revision"})
+
+    def test_relay_files_must_belong_to_same_latest_canonical_record(self):
+        prior, video, frame = self.relay_fixture()
+        self.write_generation(prior, 1, "video", [video, frame])
+        self.assertTrue(self.check()["ok"], self.check())
+        self.write_generation(prior, 2, "video", [video])  # New output did not deliver a tail frame.
+        self.assertEqual(self.codes(), {"media_generation_revision"})
 
     def test_unbound_relay_and_self_dependency(self):
         self.refresh(relay="接 EP001-S001-001 尾帧（待回填）")
@@ -383,6 +584,15 @@ class PreflightTests(unittest.TestCase):
             + "\n</tbody>\n</table>\n" + film.ASSET_RECORDS_END + "\n"))
         with mock.patch.object(film, "resolve_cli", side_effect=AssertionError("CLI forbidden")):
             self.assertTrue(self.check(film=film)["ok"])
+
+    def test_exact_request_headings_share_executor_parser(self):
+        self.refresh(request_heading="Request JSON")
+        self.assertTrue(self.check()["ok"], self.check())
+        self.refresh(request_heading="Request JSON Example")
+        self.assertEqual(self.codes(), {"request_invalid"})
+        self.refresh()
+        self.edit("## 汇合门", "## Request JSON\n```json\n{}\n```\n## 汇合门")
+        self.assertEqual(self.codes(), {"request_invalid"})
 
     def test_invalid_current_json_cannot_fall_back_to_historical_request(self):
         historical = json.dumps(self.body, ensure_ascii=False)
@@ -488,7 +698,9 @@ class PreflightTests(unittest.TestCase):
         prompt = "0s-7s：林云舟站在街口，画面无字幕。"
         self.body["content"][0]["text"] = prompt
         text = template[:request.start(1)] + json.dumps(self.body, ensure_ascii=False) + template[request.end(1):]
-        text = text.replace("[待填：本镜整数秒，与请求 JSON 的 duration 一致]", "7")
+        text = re.sub(r"^- 时长：.*$", "- 时长：7 秒", text, flags=re.M)
+        text = re.sub(r"^- 时长核验：.*$", self.duration_label(model=SEEDANCE_25, mode="reference").strip(), text, flags=re.M)
+        text = re.sub(r"^- 输出接力：.*$", "- 输出接力：不适用", text, flags=re.M)
         text = text.replace("[C01 角色]、[P010 服装]、[SC003 场景]、[SND002 雨声]", "[C01 角色]")
         text = re.sub(r"^- 接力：.*$", "- 接力：不适用", text, flags=re.M)
         text = re.sub(r"^\[SEEDANCE\]提示词：.*$", "[SEEDANCE]提示词：" + prompt, text, flags=re.M)

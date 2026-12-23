@@ -151,8 +151,8 @@ class Cli:
         return {"active": active if isinstance(active, str) else None, "all": list(zip(names, types))}
 
     def catalog(self, modality):
-        data = self.run(f"catalog {modality}", ["models", "search", "--modality", modality, "--include-deprecated",
-                                                "--refresh-cache", "--format", "json"])
+        data = self.run(f"catalog {modality}", ["models", "search", "--modality", "audio" if modality == "tts" else modality,
+                                                "--include-deprecated", "--refresh-cache", "--format", "json"])
         items = data.get("items") if isinstance(data, dict) else None
         if not isinstance(items, list):
             if data is not None:
@@ -160,23 +160,19 @@ class Cli:
             return None
         return [item for item in items if isinstance(item, dict) and isinstance(item.get("name"), str)]
 
-    def charge_items(self, profile=None):
-        """{states: {model name: {state, notes}}, total} from the entitlement list, or None when it was not read completely.
-
-        `profile` names the platform profile to read on when the active profile is not a platform profile.
-        """
+    def charge_items(self, profile):
+        """Read a complete entitlement list on the named platform profile, never the implicit active profile."""
+        step = f"charge items [{profile}]"
         states, seen, page, total = {}, 0, 1, None
         while page <= CHARGE_PAGE_LIMIT:
             params = json.dumps({"PageNumber": page, "PageSize": CHARGE_PAGE_SIZE, "Fields": ["Base", "SubServices"]})
-            argv = ["api", CHARGE_ITEMS, "--params", params]
-            if profile:
-                argv += ["--profile", profile]
-            data = self.run("charge items" if page == 1 else f"charge items 第 {page} 页", argv + ["--format", "json"])
+            argv = ["api", CHARGE_ITEMS, "--params", params, "--profile", profile, "--format", "json"]
+            data = self.run(step if page == 1 else f"{step} 第 {page} 页", argv)
             result = data.get("Result") if isinstance(data, dict) else None
             items = result.get("Items") if isinstance(result, dict) else None
-            if not isinstance(items, list):
+            if not isinstance(items, list) or any(not isinstance(item, dict) for item in items):
                 if data is not None:
-                    self.note("charge items", "输出里没有 Result.Items")
+                    self.note(step, "输出里没有有效的 Result.Items 列表")
                 return None
             for item in items:
                 seen += 1
@@ -195,40 +191,44 @@ class Cli:
                 break
             page += 1
         else:
-            self.note("charge items", f"翻了 {CHARGE_PAGE_LIMIT} 页仍未读完，清单可能不完整")
+            self.note(step, f"翻了 {CHARGE_PAGE_LIMIT} 页仍未读完，清单可能不完整")
             return None
         if total is not None and seen < total:
-            self.note("charge items", f"只读到 {seen}/{total} 项权益，清单不完整")
+            self.note(step, f"只读到 {seen}/{total} 项权益，清单不完整")
             return None
         return {"states": states, "total": total if total is not None else seen}
 
-    def resources(self, profile, active, modality):
-        argv = ["resources", "list"]
-        if profile is not None and profile != active:
-            argv += ["--profile", profile]
-        step = f"resources {modality} [{profile or '当前 profile'}]"
-        data = self.run(step, argv + ["--modality", modality, "--format", "json"])
+    def resources(self, profile, modality):
+        argv = ["resources", "list", "--profile", profile, "--modality", modality, "--format", "json"]
+        step = f"resources {modality} [{profile}]"
+        data = self.run(step, argv)
         items = data.get("items") if isinstance(data, dict) else None
-        if not isinstance(items, list):
+        if not isinstance(items, list) or data.get("profile") not in (None, profile) or data.get("modality") not in (None, modality):
             if data is not None:
-                self.note(step, "输出里没有 items 列表")
+                self.note(step, "输出缺少 items 列表或查询范围不符")
             return None
         return [item for item in items if isinstance(item, dict)]
 
-    def endpoint(self, endpoint_id, profile, active, modality, listed):
+    def endpoint(self, endpoint_id, profile, modality, listed):
+        step = f"resolve {endpoint_id} [{profile}]"
         record = {"id": endpoint_id, "profile": profile, "modality": modality, "is_default": bool(listed.get("is_default")),
-                  "resolved": False, "status": None, "generation_modality": None, "model_id": None, "model_name": None}
-        argv = ["resources", "resolve", endpoint_id]
-        if profile is not None and profile != active:
-            argv += ["--profile", profile]
-        data = self.run("resolve " + endpoint_id, argv + ["--format", "json"])
-        if not isinstance(data, dict):
-            if data is not None:
-                self.note("resolve " + endpoint_id, "输出不是对象")
+                  "compatible": listed.get("invocable") is not False and not listed.get("required_overrides"), "resolved": False}
+        argv = ["resources", "resolve", endpoint_id, "--profile", profile, "--format", "json"]
+        self.steps += 1
+        try:
+            data = self.film.run_cli(self.target, argv, self.env)
+        except (self.film.CliFailure, self.film.NotSubmitted) as exc:
+            record["not_found"] = not listed and isinstance(exc, self.film.CliFailure) and exc.error_type == "not_found"
+            if not record["not_found"]:  # absence on another profile is normal for an explicit ID lookup
+                self.note(step, exc)
             return record
-        text = lambda key: data.get(key) if isinstance(data.get(key), str) else None  # noqa: E731
-        record.update(resolved=True, status=text("endpoint_status"), generation_modality=text("generation_modality"),
-                      model_id=text("model_id"), model_name=text("model_name"))
+        if not isinstance(data, dict) or data.get("resource_id") not in (None, endpoint_id):
+            if data is not None:
+                self.note(step, "输出不是接入点对应的对象")
+            return record
+        record.update(resolved=True, status=data.get("endpoint_status"), generation_modality=data.get("generation_modality"),
+                      model_id=data.get("model_id"), model_name=data.get("model_name"), model_type=data.get("endpoint_model_type"),
+                      warnings=data.get("resolution_warnings"))
         return record
 
     def tts_probe(self, name):
@@ -254,181 +254,210 @@ class Cli:
         return {"id": None, "reason": reason[:200]}
 
 
-def discover(cli, modalities=MODALITIES):
-    """Gather the evidence and classify every catalog model of the requested modalities."""
+def discover(cli, modalities=MODALITIES, profile=None):
+    """Gather public catalog and profile-scoped evidence; pin every account query to its named profile."""
     version = cli.version()
     profiles = cli.profiles()
-    known = profiles["all"] if profiles else []
+    known = dict(profiles["all"]) if profiles else {}
     active = profiles["active"] if profiles else None
+    if profile is not None and known.get(profile) not in (PLATFORM, *PLAN_TYPES):
+        raise ModelsError(f"--profile {profile!r} 不是已知的 platform / Agent Plan profile；无法核对该身份")
+    checked = {name: kind for name, kind in known.items()
+               if (profile is None or name == profile) and kind in (PLATFORM, *PLAN_TYPES)}
     catalog = {modality: cli.catalog(modality) for modality in modalities}
-    platform = [name for name, kind in known if kind == PLATFORM]
-    # Entitlements are an account fact. They are read on the active profile when that is a platform profile; when a
-    # plan profile is active they are read on the one platform profile, so the account is not mistaken for the plan.
-    charge_profile = active if active in platform else (platform[0] if len(platform) == 1 else None)
-    charge = cli.charge_items(charge_profile if charge_profile != active else None) if profiles else None
-    if charge:
-        charge["profile"] = charge_profile  # a model ID is called on the profile its entitlement was read on
-    resources, endpoints, skipped = {}, [], 0
-    for name, kind in known:
-        if kind != PLATFORM and kind not in PLAN_TYPES:
-            continue  # coding-plan image/video calls use platform endpoints with a post-paid key: covered by the platform profile
+    charges = {name: cli.charge_items(name) for name, kind in checked.items() if kind == PLATFORM}
+    resources, endpoints, skipped = {}, {}, 0
+    for name, kind in checked.items():
         for modality in GENERATION:
             if modality not in modalities:
                 continue
-            listed = resources.setdefault((name, modality), cli.resources(name, active, modality))
+            listed = resources[name, modality] = cli.resources(name, modality)
             if kind != PLATFORM or not listed:
                 continue
-            candidates = [item for item in listed
-                          if item.get("resource_kind") == "endpoint" and ENDPOINT_ID.fullmatch(str(item.get("id") or ""))]
-            room = max(0, ENDPOINT_LIMIT - len(endpoints))
-            skipped += max(0, len(candidates) - room)
-            endpoints += [cli.endpoint(item["id"], name, active, modality, item) for item in candidates[:room]]
+            for item in listed:
+                endpoint_id = item.get("id")
+                if item.get("resource_kind") != "endpoint" or not isinstance(endpoint_id, str) or not ENDPOINT_ID.fullmatch(endpoint_id):
+                    continue
+                if (name, modality, endpoint_id) in endpoints:
+                    continue
+                if len(endpoints) < ENDPOINT_LIMIT:
+                    endpoints[name, modality, endpoint_id] = cli.endpoint(endpoint_id, name, modality, item)
+                else:
+                    skipped += 1
     if skipped:
         cli.note("resolve", f"接入点超过 {ENDPOINT_LIMIT} 个，其余 {skipped} 个未解析")
-    report = {
-        "meta": {"cli_version": version, "checked_at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %z"),
-                 "active_profile": active, "profiles": [{"name": name, "type": kind} for name, kind in known],
-                 "plan_profiles": [name for name, kind in known if kind in PLAN_TYPES], "steps": cli.steps,
-                 "failures": list(cli.failures), "entitlement_items": charge["total"] if charge else None,
-                 "entitlement_profile": charge_profile if charge else None},
-        "modalities": {},
-        # Kept for `select`, which verifies an explicit endpoint against the same evidence.
-        "evidence": {"charge": charge, "catalog": catalog},
-    }
+    results = {}
     for modality in modalities:
         if modality in GENERATION:
-            report["modalities"][modality] = classify_generation(modality, catalog[modality], charge, resources, known, endpoints, active)
+            results[modality] = classify_generation(modality, catalog[modality], charges, resources, checked, endpoints.values(), active)
         else:
-            report["modalities"][modality] = classify_tts(cli, catalog[modality], charge, known)
-    return report
+            results[modality] = classify_tts(cli, catalog[modality], charges, checked)
+    counts = {name: charge["total"] if charge is not None else None for name, charge in charges.items()}
+    sole = next(iter(counts)) if len(counts) == 1 else None  # keep the existing single-profile report fields
+    return {
+        "meta": {"cli_version": version, "checked_at": datetime.now().astimezone().strftime("%Y-%m-%d %H:%M %z"),
+                 "active_profile": active, "profiles": [{"name": name, "type": kind} for name, kind in known.items()],
+                 "plan_profiles": [name for name, kind in checked.items() if kind in PLAN_TYPES], "steps": cli.steps,
+                 "failures": list(cli.failures), "entitlement_items": counts.get(sole), "entitlement_by_profile": counts,
+                 "entitlement_profile": sole if counts.get(sole) is not None else None},
+        "modalities": results,
+        # Retain the provenance for the explicit endpoint path; do not expose raw evidence in list --json.
+        "evidence": {"charges": charges, "catalog": catalog, "resources": resources, "endpoints": endpoints},
+    }
 
 
-def classify_generation(modality, items, charge, resources, known, endpoints, active=None):
+def catalog_row(item):
+    return {"model": item["name"], "id": versioned_id(item), "version": item.get("primary_version") or "",
+            "display_name": str(item.get("display_name") or item["name"])}
+
+
+def has_output(item, modality):
+    outputs = item.get("output_modalities")
+    return isinstance(outputs, list) and modality in outputs
+
+
+def entitlement_state(charge, name):
+    return charge["states"].get(name) if charge is not None else None
+
+
+def entitlement_reason(charge, state):
+    if charge is None:
+        return "权益查询失败或未登录"
+    if state is None:
+        return "权益列表中没有该模型"
+    if state["state"] == "Unavailable":
+        return "权益 Unavailable" + (f"（{'、'.join(state['notes'])}）" if state["notes"] else "")
+    return f"权益状态不一致（{state['state']}）"
+
+
+def endpoint_choice(ep, items, charge):
+    """Verify listed and explicit endpoints against the same version, modality and profile requirements."""
+    if not ep["resolved"]:
+        return None, "接入点未能解析（状态未知），未纳入可选"
+    if not ep["compatible"]:
+        return None, "该 profile 的资源清单标记接入点不可调用或需要覆盖配置"
+    if ep.get("status") != "Running":
+        return None, f"接入点状态为 {ep.get('status') or '未知'}"
+    modality = ep["modality"]
+    if ep.get("generation_modality") != modality:
+        return None, f"接入点输出模态为 {ep.get('generation_modality') or '未知'}，不能核实为 {modality}"
+    if ep.get("model_type") not in (None, "FoundationModel") or ep.get("warnings"):
+        return None, "接入点未明确绑定到目录中的基础模型"
+    item = next((item for item in items if item.get("primary_version") and ep.get("model_id") == versioned_id(item)
+                 and ep.get("model_name") in (None, item["name"]) and has_output(item, modality)), None)
+    if item is None or lifecycle_of(item) != "Published":
+        return None, f"绑定的模型版本 {ep.get('model_id') or '未知'} 未核实为该模态的官方在售版本"
+    state = entitlement_state(charge, item["name"])
+    if state is None or state["state"] != "Available":
+        return None, "该 profile 的模型权益未核实为 Available：" + entitlement_reason(charge, state)
+    return dict(catalog_row(item), id=ep["id"], kind="endpoint", profile=ep["profile"], status="Running",
+                resolved_model_id=ep["model_id"], note="接入点 Running" + ("（profile 默认）" if ep["is_default"] else "")), None
+
+
+def classify_generation(modality, items, charges, resources, checked, endpoints, active):
     groups = new_groups()
     if items is None:
         return groups
-    kinds = dict(known)
-    plan_lists = [(profile, resources.get((profile, modality))) for profile, kind in known if kind in PLAN_TYPES]
-    states = charge["states"] if charge else None
-    listed_models, attached = set(), set()
+    items = [item for item in items if has_output(item, modality)]
+    endpoints = [ep for ep in endpoints if ep["modality"] == modality]
+    reported = set()
     for item in items:
-        if modality not in (item.get("output_modalities") or []):
-            continue
-        name, model_id = item["name"], versioned_id(item)
-        listed_models.add(name)
-        row = {"model": name, "id": model_id, "version": item.get("primary_version") or "",
-               "display_name": str(item.get("display_name") or name)}
-        bound = [ep for ep in endpoints if ep["modality"] == modality and ep.get("model_id") in (model_id, name)]
-        attached.update(ep["id"] for ep in bound)
+        row = catalog_row(item)
         status = lifecycle_of(item)
-        state = states.get(name) if states else None
-        plan_ids, plan_unknown = [], False
-        for profile, listed in plan_lists:
-            if listed is None:
-                plan_unknown = True
-            else:
-                plan_ids += [(str(other["id"]), profile) for other in listed if same_model(other.get("id", ""), item)]
         if status != "Published":
-            group = {"Retiring": "retiring", "Shutdown": "shutdown"}.get(status, "unverified")
-            if group == "unverified":
-                row["reason"] = "目录未标注生命周期状态"
-            if bound:
-                row["endpoints"] = endpoint_notes(bound)
-            groups[group].append(row)
-        elif state is not None and state["state"] == "Available":
-            on = charge.get("profile") if charge else None
-            others = [ep for ep in bound if ep.get("status") != "Running"]
-            groups["selectable"].append(dict(row, kind="model", profile=on, status="Available",
-                                             note="权益 Available" + (f"（在 profile {on} 上核对）" if on and on != active else "")
-                                             + ("；接入点 " + endpoint_notes(others) if others else "")))
-            for ep in bound:
-                if ep.get("status") == "Running":
-                    groups["selectable"].append(dict(row, id=ep["id"], kind="endpoint", profile=ep["profile"], status="Running",
-                                                     note="接入点 Running" + ("（profile 默认）" if ep["is_default"] else "")))
-        elif plan_ids:
-            for resource_id, profile in plan_ids:
-                groups["selectable"].append(dict(row, id=resource_id, kind="plan", profile=profile,
-                                                 note=f"套餐 profile {profile}（{kinds.get(profile)}）的可用模型"))
-        elif plan_unknown:
-            groups["unverified"].append(dict(row, reason="套餐 profile 的资源查询失败"))
-        elif state is not None and state["state"] == "Unavailable":
-            row["reason"] = "权益 Unavailable" + (f"（{'、'.join(state['notes'])}）" if state["notes"] else "")
-            if bound:
-                row["endpoints"] = endpoint_notes(bound)
-            groups["not_activated"].append(row)
-        elif state is not None:
-            groups["unverified"].append(dict(row, reason=f"权益状态不一致（{state['state']}）"))
-        elif states is None:
-            groups["unverified"].append(dict(row, reason="权益查询失败或未登录"))
-        else:
-            groups["unverified"].append(dict(row, reason="权益列表中没有该模型"))
-    # Every endpoint must appear somewhere: one that could not be attached to a catalog row of this
-    # modality is reported as unverified instead of quietly disappearing from the list.
-    for ep in endpoints:
-        if ep["modality"] != modality or ep["id"] in attached:
+            if status in ("Retiring", "Shutdown"):
+                groups["retiring" if status == "Retiring" else "shutdown"].append(row)
+            else:
+                groups["unverified"].append(dict(row, reason="目录未标注生命周期状态"))
             continue
-        row = {"model": ep.get("model_name") or ep.get("model_id") or ep["id"], "id": ep["id"],
-               "display_name": ep.get("model_name") or ep["id"], "version": ""}
-        if not ep["resolved"]:
-            row["reason"] = "接入点未能解析（状态未知），未纳入可选"
-        elif ep.get("model_name") in listed_models:
-            row["reason"] = f"接入点绑定的模型版本 {ep.get('model_id') or '未知'} 不在公共目录当前版本里（{ep.get('status') or '状态未知'}）"
-        else:
-            row["reason"] = f"接入点未对应到公共目录的模型（{ep.get('status') or '状态未知'}）"
-        groups["unverified"].append(row)
+        matched_plan = False
+        for profile, kind in checked.items():
+            if kind not in PLAN_TYPES:
+                continue
+            listed = resources[profile, modality]
+            if listed is None:
+                groups["unverified"].append(dict(row, profile=profile, reason="套餐 profile 的资源查询失败"))
+                matched_plan = True
+                continue
+            plan_ids = dict.fromkeys(resource["id"] for resource in listed
+                                     if resource.get("resource_kind") == "model" and resource.get("invocable") is True
+                                     and not resource.get("required_overrides") and isinstance(resource.get("id"), str)
+                                     and CALL_ID.fullmatch(resource["id"]) and same_model(resource["id"], item))
+            for resource_id in plan_ids:
+                exact = resource_id == row["id"] and bool(row["version"])
+                choice = dict(row, id=resource_id, kind="plan", profile=profile, version=row["version"] if exact else "",
+                              note=f"套餐 profile {profile}（{kind}）列为可调用" + ("；别名未核实底层版本" if not exact else ""))
+                if exact:
+                    choice["resolved_model_id"] = resource_id
+                groups["selectable"].append(choice)
+                matched_plan = True
+        for profile, charge in charges.items():
+            state = entitlement_state(charge, row["model"])
+            if state is None or state["state"] != "Available":
+                group = "not_activated" if state is not None and state["state"] == "Unavailable" else "unverified"
+                groups[group].append(dict(row, profile=profile, reason=entitlement_reason(charge, state)))
+                continue
+            stopped = [ep for ep in endpoints if ep["profile"] == profile and ep.get("status") == "Stopped"
+                       and ep.get("model_id") == row["id"] and ep.get("generation_modality") == modality]
+            reported.update((ep["profile"], ep["id"]) for ep in stopped)
+            choice = dict(row, kind="model", profile=profile, status="Available",
+                          note="权益 Available" + (f"（在 profile {profile} 上核对）" if profile != active else "")
+                          + ("；接入点 " + endpoint_notes(stopped) if stopped else ""))
+            if row["version"]:
+                choice["resolved_model_id"] = row["id"]
+            groups["selectable"].append(choice)
+            for ep in endpoints:
+                if ep["profile"] == profile and ep.get("model_id") == row["id"] and (profile, ep["id"]) not in reported:
+                    entry, _ = endpoint_choice(ep, (item,), charge)
+                    if entry:
+                        groups["selectable"].append(entry)
+                        reported.add((profile, ep["id"]))
+        if not charges and not matched_plan:
+            groups["unverified"].append(dict(row, reason="没有可核对权益的 platform profile，套餐资源未列出该模型"
+                                             if checked else "权益查询失败或未登录"))
+    for ep in endpoints:
+        if (ep["profile"], ep["id"]) in reported:
+            continue
+        _, reason = endpoint_choice(ep, items, charges.get(ep["profile"]))
+        model = ep.get("model_name") or ep.get("model_id") or ep["id"]
+        groups["unverified"].append({"model": model, "id": ep["id"], "display_name": model, "profile": ep["profile"], "reason": reason})
     return groups
 
 
-def classify_tts(cli, items, charge, known):
+def classify_tts(cli, items, charges, checked):
     groups = new_groups()
     if items is None:
         return groups
-    plans = [name for name, kind in known if kind in PLAN_TYPES]
-    states = charge["states"] if charge else None
+    plans = [name for name, kind in checked.items() if kind in PLAN_TYPES]
     for item in items:
         name = item["name"]
-        if not name.startswith(TTS_FAMILIES):
+        if not name.startswith(TTS_FAMILIES) or "text" not in (item.get("input_modalities") or []) or not has_output(item, "audio"):
             continue
-        if "text" not in (item.get("input_modalities") or []) or "audio" not in (item.get("output_modalities") or []):
-            continue
-        row = {"model": name, "id": versioned_id(item), "display_name": str(item.get("display_name") or name)}
-        # The audio catalog carries no lifecycle for most speech models, so only an explicit end of life
-        # is negative evidence here; the CLI preview and the account evidence decide the rest.
+        row = catalog_row(item)
         status = lifecycle_of(item)
         if status in ("Retiring", "Shutdown"):
             groups["retiring" if status == "Retiring" else "shutdown"].append(row)
             continue
-        unmarked = "；目录未标注生命周期状态" if status is None else ""
         probe = cli.tts_probe(name)
-        state = states.get(name) if states else None
-        available = state is not None and state["state"] == "Available"
-        cli_note = "arkcli 接受" if probe["id"] else f"arkcli 不接受（{probe['reason']}）"
-        if probe["id"] and plans:
-            row.update(id=probe["id"], kind="plan", profile=plans[0], status="可用",
-                       note=f"arkcli +gen audio 接受；套餐 profile {plans[0]}（额度与音色权限未核验）")
-            groups["selectable"].append(row)
-        elif probe["id"] and available:
-            row.update(id=probe["id"], kind="model", profile=charge.get("profile") if charge else None,
-                       note="arkcli +gen audio 接受；权益 Available")
-            groups["selectable"].append(row)
-        elif available:
-            row.update(note=cli_note)
-            groups["manual"].append(row)
-        elif probe["id"]:
-            row["reason"] = "arkcli +gen audio 面向 Agent Plan 个人版/企业版，当前 arkcli 未配置 agent-plan / agent-plan-team profile"
-            groups["not_activated"].append(row)
-        elif state is not None and state["state"] == "Unavailable":
-            row["reason"] = "权益 Unavailable" + (f"（{'、'.join(state['notes'])}）" if state["notes"] else "") + f"；{cli_note}"
-            groups["not_activated"].append(row)
-        elif states is None:
-            row["reason"] = f"权益查询失败或未登录；{cli_note}{unmarked}"
-            groups["unverified"].append(row)
-        elif state is not None:
-            row["reason"] = f"权益状态不一致（{state['state']}）；{cli_note}"
-            groups["unverified"].append(row)
-        else:
-            row["reason"] = f"权益列表中没有该模型；{cli_note}{unmarked}"
-            groups["unverified"].append(row)
+        if probe["id"]:
+            row["preview_call_id"] = probe["id"]
+        cli_note = f"本机预览接受 `{probe['id']}`" if probe["id"] else f"本机预览未确认可调用名（{probe['reason']}）"
+        if probe["id"] and not plans:
+            group = "not_activated" if checked else "unverified"
+            groups[group].append(dict(row, reason="没有可核对的 agent-plan / agent-plan-team profile；" + cli_note))
+        for profile in plans:
+            # Plan status can show a subscription/seat, but the documented read-only commands do not
+            # establish access to the TTS resource on this profile. Do not use platform charges as a proxy.
+            groups["unverified"].append(dict(row, profile=profile, reason="套餐语音权益未核实；" + cli_note))
+        for profile, charge in charges.items():
+            state = entitlement_state(charge, name)
+            if state is not None and state["state"] == "Available":
+                groups["manual"].append(dict(row, profile=profile, note="平台权益 Available；+gen audio 不支持 platform；" + cli_note))
+            elif not probe["id"] or state is not None:
+                group = "not_activated" if state is not None and state["state"] == "Unavailable" else "unverified"
+                groups[group].append(dict(row, profile=profile, reason=entitlement_reason(charge, state) + "；" + cli_note))
+        if not plans and not charges and not probe["id"]:
+            groups["unverified"].append(dict(row, reason="权益查询失败或未登录；" + cli_note))
     return groups
 
 
@@ -441,10 +470,11 @@ def render(report):
     lines = ["# Ark 模型清单（只读查询：官方目录 × 当前身份开通状态；未生成任何媒体）",
              f"arkcli {meta['cli_version'] or '版本未知'} · 查询时间 {meta['checked_at']} · 当前 profile：{meta['active_profile'] or '未知'}",
              "已检查 profile：" + ("、".join(f"{item['name']}（{item['type']}）" for item in meta["profiles"]) or "无")]
-    if meta.get("entitlement_profile") and meta["entitlement_profile"] != meta["active_profile"]:
-        lines.append(f"账号权益读取自 profile {meta['entitlement_profile']}：权益 Available 的模型 ID 在该 profile 上调用")
-    lines.append(f"arkcli 查询共 {meta['steps']} 步，失败 {len(meta['failures'])} 步"
-                 + (f"；权益项 {meta['entitlement_items']} 条" if meta["entitlement_items"] is not None else ""))
+    counts = meta["entitlement_by_profile"]
+    if counts:
+        lines.append("平台账号权益（逐 profile 核对，仅在该 profile 生效）：" + "、".join(
+            f"{name}（{f'{count} 条' if count is not None else '未核实'}）" for name, count in counts.items()))
+    lines.append(f"arkcli 查询共 {meta['steps']} 步，失败 {len(meta['failures'])} 步")
     for failure in meta["failures"]:
         lines.append(f"- 失败 {failure['step']}：{failure['error']}")
     picks = []
@@ -452,17 +482,12 @@ def render(report):
         lines += ["", f"## {LABELS[modality]}（{modality}）"]
         if groups["selectable"]:
             lines += ["", f"{GROUPS[0][1]}，共 {len(groups['selectable'])} 项：", ""]
-            if modality == "tts":
-                lines += ["| 模型 | arkcli 调用名 | 说明 |", "|---|---|---|"]
-                lines += [f"| `{cell(row['model'])}` | `{cell(row['id'])}` | {cell(row.get('note'))} |" for row in groups["selectable"]]
-                picks.append("--tts <模型>")
-            else:
-                lines += ["| 调用 ID | 类型 | 模型 | 版本 | 状态与备注 |", "|---|---|---|---|---|"]
-                lines += [f"| `{cell(row['id'])}` | {KIND_NAMES.get(row['kind'], row['kind'])} | {cell(row['display_name'])} | "
-                          f"{cell(row['version'])} | {cell(row.get('note'))} |" for row in groups["selectable"]]
-                picks.append(f"--{modality} <调用 ID>")
+            lines += ["| 调用 ID | Profile | 类型 | 模型 | 版本 | 状态与备注 |", "|---|---|---|---|---|---|"]
+            lines += [f"| `{cell(row['id'])}` | `{cell(row['profile'])}` | {KIND_NAMES.get(row['kind'], row['kind'])} | "
+                      f"{cell(row['display_name'])} | {cell(row['version'])} | {cell(row.get('note'))} |" for row in groups["selectable"]]
+            picks.append(f"--{modality} <调用 ID>")
         else:
-            lines += ["", "可选：无。当前身份没有“Ark 官方支持、已开通且可由本 skill 调用”的模型，见下方分组与失败范围。"]
+            lines += ["", "可选：无。本次未核实到符合可选条件的模型，见下方分组与失败范围。"]
         for key, title in GROUPS[1:]:
             rows = groups[key]
             if not rows:
@@ -472,78 +497,111 @@ def render(report):
                 detail = "（" + row["version"] + "）" if row.get("version") else ""
                 extra = "；".join(part for part in (row.get("reason"), "接入点 " + row["endpoints"] if row.get("endpoints") else None,
                                                    row.get("note")) if part)
-                lines.append(f"- `{cell(row['model'])}`{detail} {cell(row['display_name'])}" + (f"：{cell(extra)}" if extra else ""))
+                scope = f" [profile `{cell(row['profile'])}`]" if row.get("profile") else ""
+                identity = row["id"] if ENDPOINT_ID.fullmatch(row["id"]) else row["model"]
+                lines.append(f"- `{cell(identity)}`{detail} {cell(row['display_name'])}{scope}" + (f"：{cell(extra)}" if extra else ""))
     if picks:
         lines += ["", "把清单交给用户选择，选定后记录到项目（每个类别可重复，第一个值为默认值，其余为允许值）：",
-                  "python scripts/ark_film_models.py select " + " ".join(picks)]
+                  "python scripts/ark_film_models.py select " + " ".join(picks),
+                  "若同一调用 ID 涉及多个 profile，必须由用户指明并加 --profile <名称>。"]
     return lines
 
 
+def profile_conflict(profiles):
+    return "调用 ID 涉及多个或未能排除的 profile（" + "、".join(profiles) + "）；请用 --profile <名称> 明确选择"
+
+
 def explicit_endpoint(cli, value, modality, report):
-    """An endpoint the resource list did not show: (entry, reasons). It is resolved on the same identity and verified."""
-    meta, evidence, reasons = report["meta"], report["evidence"], []
-    profiles = [(item["name"], item["type"]) for item in meta["profiles"] if item["type"] == PLATFORM]
-    if not profiles:
-        return None, ["当前 arkcli 没有 platform profile"]
+    """Verify an exact endpoint ID, including profiles where the resource list may have omitted it."""
+    evidence = report["evidence"]
+    if not evidence["charges"]:
+        return None, ["没有可核对的 platform profile"]
     catalog = evidence["catalog"].get(modality) or []
-    states = evidence["charge"]["states"] if evidence["charge"] else None
-    for name, _ in profiles:
-        ep = cli.endpoint(value, name, meta["active_profile"], modality, {})
-        if ep["status"] is None:
-            reasons.append(f"profile {name} 无法解析")
-        elif ep["status"] != "Running":
-            reasons.append(f"接入点状态为 {ep['status']}")
-        elif ep["generation_modality"] not in (None, modality):
-            reasons.append(f"接入点属于 {ep['generation_modality']}，不是 {modality}")
+    reasons, possible, choices = [], [], []
+    for profile, charge in evidence["charges"].items():
+        ep = evidence["endpoints"].get((profile, modality, value))
+        if ep is None:
+            listed = next((item for item in evidence["resources"].get((profile, modality)) or ()
+                           if item.get("id") == value and item.get("resource_kind") == "endpoint"), {})
+            ep = cli.endpoint(value, profile, modality, listed)
+        if ep["resolved"] or not ep.get("not_found"):
+            possible.append(profile)
+        entry, reason = endpoint_choice(ep, catalog, charge)
+        if entry:
+            choices.append(entry)
         else:
-            item = next((entry for entry in catalog if entry["name"] == ep["model_name"]), None)
-            state = states.get(ep["model_name"]) if states else None
-            if item is None or lifecycle_of(item) != "Published" or state is None or state["state"] != "Available":
-                reasons.append(f"绑定的模型 {ep['model_name']} 不是官方在售且权益 Available 的模型")
-            else:
-                return ({"id": value, "kind": "endpoint", "model": ep["model_name"],
-                         "display_name": str(item.get("display_name") or ep["model_name"]), "profile": name, "status": "Running"},
-                        [])
-    return None, reasons
+            reasons.append(f"profile {profile}：{reason}")
+    if choices and len(possible) > 1:
+        return None, [profile_conflict(possible)]
+    return (choices[0], []) if choices else (None, reasons)
 
 
-def verify_picks(cli, report, picks):
+def possible_model_profiles(value, modality, candidates, evidence):
+    """A known call ID must not implicitly fall through to another account when evidence is missing or negative."""
+    names = dict.fromkeys(candidates)
+    if any(has_output(item, modality) and versioned_id(item) == value for item in evidence["catalog"].get(modality) or ()):
+        names.update(dict.fromkeys(evidence["charges"]))  # every platform profile has the same public naming scheme
+    for (profile, kind), resources in evidence["resources"].items():
+        if kind != modality or profile in evidence["charges"]:
+            continue
+        if resources is None or any(item.get("id") == value for item in resources):
+            names[profile] = None
+    return names
+
+
+def verify_picks(cli, report, picks, previous=None, profile=None):
     """{modality: selection entry} for the user's choices, plus every reason a choice was refused."""
     models, problems = {}, []
     for modality in MODALITIES:
         values = list(dict.fromkeys(picks.get(modality) or []))
         if not values:
             continue
-        selectable = {entry["id"]: entry for entry in report["modalities"][modality]["selectable"]}
+        selectable = {}
+        for entry in report["modalities"][modality]["selectable"]:
+            selectable.setdefault(entry["id"], {})[entry["profile"]] = entry
+        old_choices = (previous or {}).get(modality, {}).get("choices")
         choices = []
         for value in values:
+            target = f"{LABELS[modality]}：{value!r}"
             if not CALL_ID.fullmatch(value):
-                problems.append(f"{LABELS[modality]}：{value!r} 不是合法的模型或接入点 ID")
+                problems.append(target + " 不是合法的模型或接入点 ID")
                 continue
-            entry = selectable.get(value)
-            if entry is None and modality in GENERATION and ENDPOINT_ID.fullmatch(value):
+            if modality in GENERATION and ENDPOINT_ID.fullmatch(value):
                 entry, reasons = explicit_endpoint(cli, value, modality, report)
                 if entry is None:
-                    problems.append(f"{LABELS[modality]}：接入点 {value!r} 未能核实为可用：" + "；".join(reasons))
+                    problems.append(target + " 接入点未能核实为可用：" + "；".join(reasons))
                     continue
-            if entry is None:
-                offered = "、".join(f"`{item}`" for item in selectable) or "无"
-                problems.append(f"{LABELS[modality]}：{value!r} 不在可选清单中。当前可选：{offered}")
+            else:
+                candidates = selectable.get(value, {})
+                if not candidates:
+                    offered = "、".join(f"`{item}`" for item in selectable) or "无"
+                    detail = next((row.get("reason") for row in report["modalities"][modality]["unverified"]
+                                   if value in (row["id"], row.get("preview_call_id"))), None)
+                    problems.append(target + f" 不在可选清单中。当前可选：{offered}" + (f"；{detail}" if detail else ""))
+                    continue
+                possible = possible_model_profiles(value, modality, candidates, report["evidence"])
+                if len(possible) > 1:
+                    problems.append(target + "：" + profile_conflict(possible))
+                    continue
+                entry = next(iter(candidates.values()))
+            old = old_choices.get(value) if isinstance(old_choices, dict) else None
+            old_profile = old.get("profile") if isinstance(old, dict) else None
+            if profile is None and old_profile and old_profile != entry["profile"]:
+                problems.append(target + f" 原先绑定在 profile {old_profile}，现在可选于 {entry['profile']}；请用 --profile <名称> 明确选择")
                 continue
             choices.append(entry)
         if choices:
-            # A choice is bound to the profile its evidence came from, so the executors run it there and nowhere else.
-            details = {}
+            details = {choice["id"]: {key: choice.get(key) for key in ("model", "display_name", "kind", "profile", "status")}
+                       for choice in choices}
             for choice in choices:
-                item = {key: choice.get(key) for key in ("model", "display_name", "kind", "profile", "status")}
-                item["profile"] = item["profile"] or report["meta"]["active_profile"]  # a choice without a profile of its own runs on the active one
-                details[choice["id"]] = item
+                if "resolved_model_id" in choice:
+                    details[choice["id"]]["resolved_model_id"] = choice["resolved_model_id"]
             models[modality] = {"default": choices[0]["id"], "allowed": [choice["id"] for choice in choices], "choices": details,
                                 "verified_at": report["meta"]["checked_at"]}
     return models, problems
 
 
-def select(film, cli, project, picks):
+def select(film, cli, project, picks, profile=None):
     """Verify the user's choices against live evidence, then record them; nothing is written when any is refused.
 
     Only the modalities given here change; categories selected earlier keep their recorded entry.
@@ -557,8 +615,8 @@ def select(film, cli, project, picks):
     kept = {}
     if previous is not None and previous.get("schema") == SCHEMA and isinstance(previous.get("models"), dict):
         kept = {kind: entry for kind, entry in previous["models"].items() if isinstance(entry, dict) and entry.get("allowed")}
-    report = discover(cli)
-    models, problems = verify_picks(cli, report, picks)
+    report = discover(cli, profile=profile)
+    models, problems = verify_picks(cli, report, picks, previous=kept, profile=profile)
     if problems:
         raise ModelsError("\n".join(problems) + "\n以上选择未被记录，settings/models.json 未改动。")
     meta = report["meta"]
@@ -568,7 +626,7 @@ def select(film, cli, project, picks):
         "selected_at": meta["checked_at"],
         "cli_version": meta["cli_version"],
         "profiles": meta["profiles"],
-        "evidence_failures": meta["failures"],
+        "evidence_failures": list(cli.failures),
         "models": models,
     })
     lines = [f"已记录模型选择：{film.model_selection_path(project)}" + (f"（原文件备份到 {backup}）" if backup else "")]
@@ -578,9 +636,10 @@ def select(film, cli, project, picks):
             continue
         lines.append(f"- {LABELS[modality]}：默认 `{entry['default']}`；允许 " + "、".join(f"`{item}`" for item in entry["allowed"])
                      + ("" if picks.get(modality) else f"（沿用 {entry.get('verified_at') or '此前'} 的记录，本次未重新核验）"))
-        for choice in (entry.get("choices") or {}).values():
-            if isinstance(choice, dict) and choice.get("kind") == "plan":
-                lines.append(f"  - `{choice['model']}` 来自套餐 profile {choice['profile']}；执行器自动以 `--profile {choice['profile']}` 调用（不切换默认 profile）")
+        for call_id, choice in (entry.get("choices") or {}).items():
+            if isinstance(choice, dict) and choice.get("profile"):
+                binding = f"；底层模型 `{choice['resolved_model_id']}`" if choice.get("resolved_model_id") else ""
+                lines.append(f"  - `{call_id}`：执行器自动以 `--profile {choice['profile']}` 调用（不切换默认 profile）{binding}")
     lines.append("请求 JSON 的 model 填允许的调用 ID（默认用默认值），并固定在记录的 profile 上执行；离线预览、--dry-run、预检和 --confirm 都只放行它们。"
                  "换用其他模型前重新运行 list 并 select。")
     return "\n".join(lines)
@@ -612,6 +671,7 @@ def main(argv=None):
     selecting = commands.add_parser("select", help="核对用户的选择并写入 settings/models.json")
     for modality in MODALITIES:
         selecting.add_argument(f"--{modality}", action="append", metavar="ID", help=f"用户选定的{LABELS[modality]}调用 ID；可重复，第一个为默认值")
+    selecting.add_argument("--profile", metavar="NAME", help="仅在指定 profile 下核对本次选择；同一 ID 涉及多个 profile 时必填")
     selecting.add_argument("--project-root", type=Path)
     showing = commands.add_parser("show", help="离线打印已记录的选择")
     showing.add_argument("--project-root", type=Path)
@@ -627,7 +687,7 @@ def main(argv=None):
             return 0 if not report["meta"]["failures"] else 2
         project = film.locate_project(args.project_root, Path.cwd(), None)
         if args.command == "select":
-            print(select(film, Cli(film), project, {modality: getattr(args, modality) for modality in MODALITIES}))
+            print(select(film, Cli(film), project, {modality: getattr(args, modality) for modality in MODALITIES}, args.profile))
             return 0
         code, lines = show(film, project)
         print("\n".join(lines))

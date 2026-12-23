@@ -5,14 +5,16 @@ import importlib.util
 import json
 import re
 import sys
+from datetime import date
 from pathlib import Path
+from urllib.parse import urlsplit
 
 HERE = Path(__file__).resolve().parent
 ID = r"[A-Za-z][A-Za-z0-9_]*(?:-[A-Za-z0-9_]+)*"
 ASSET_HEADING = re.compile(rf"^#{{1,6}}\s+({ID})(?=\s|$)", re.M)
 SOURCE = re.compile(r"`([^`\n]+\.md)`\s*/\s*\[([^\]\n]+)\]")
 PLACEHOLDER = re.compile(r"\[(?:当期|与上方|完整|待填|待回填)|<当期|<官方|\（待填|\(待填")
-FENCES = re.compile(r"^[ \t]*```[^\n]*\n.*?^[ \t]*```[^\n]*$", re.M | re.S)
+FENCE_START = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})(.*)$")
 LEDGER_HEADING = re.compile(r"^#{1,6}[ \t]+(?:Ark[ \t]+)?(?:生成记录|Generation Records)[ \t]*\r?$", re.M | re.I)  # current name first, the legacy one is still read
 PROMPT_HEADINGS = ("视频提示词", "对应的全部提示词内容")  # current name first; the legacy one is still read
 MEDIA_WORDS = {"image_url": "图片", "video_url": "视频", "audio_url": "音频"}
@@ -20,17 +22,17 @@ MEDIA_ROLES = ("first_frame", "last_frame", "reference_image", "reference_video"
 NOT_APPLICABLE = {"不适用", "无"}
 SHOT_DURATION = re.compile(r"^-[ \t]*时长[：:][ \t]*([^\n]+)", re.M)
 PROMPT_INTERVAL = re.compile(r"^[ \t]*(\d+)(?:\s*[sS秒])?[ \t]*[-–—~～至][ \t]*(\d+)\s*[sS秒][ \t]*[：:]", re.M)
-# Published family rules, verified 2026-12-23 against Ark's Create Video Generation Task API.
-# Full IDs are listed explicitly; endpoint IDs use the catalog name recorded by `models select`.
-SEEDANCE_DURATIONS = {
-    "doubao-seedance-2-6": ("261215", 30), "doubao-seedance-2-6-flash": ("261215", 30),
-    "doubao-seedance-2-5": ("260628", 30), "doubao-seedance-2-5-flash": ("261115", 30),
-    "doubao-seedance-2-0": ("260128", 15), "doubao-seedance-2-0-fast": ("260128", 15),
-    "doubao-seedance-2-0-mini": ("260615", 15),
-}
-VIDEO_DURATION_LIMITS = {name + suffix: (4, max_seconds)
-                         for name, (version, max_seconds) in SEEDANCE_DURATIONS.items()
-                         for suffix in ("", "-" + version)}
+# Exact model rules only. The Ark Create Video Generation Task API snapshot documents
+# 2.5 and 2.0; 2.6 duration and explicit edit rules are carried separately.
+SEEDANCE_25 = {"doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"}
+SEEDANCE_26 = {"doubao-seedance-2-6-261215", "doubao-seedance-2-6-flash-261215"}
+SEEDANCE_20 = {"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615"}
+VIDEO_DURATION_LIMITS = {**dict.fromkeys(SEEDANCE_25 | SEEDANCE_26, (4, 30)), **dict.fromkeys(SEEDANCE_20, (4, 15))}
+UNVERSIONED_SEEDANCE = re.compile(r"doubao-seedance-\d+[.-]\d+(?:-[A-Za-z]+)*", re.I)
+MODEL_ID = re.compile(r"[A-Za-z0-9][A-Za-z0-9_.-]{0,120}")
+SHA256 = r"[0-9a-fA-F]{64}"
+TONE_HASH_LABEL = re.compile(r"(?<![\w-])sha256=")
+TONE_HASH = re.compile(rf"({SHA256})(?![\w-])")
 
 
 def load_sibling(name):
@@ -49,14 +51,60 @@ def read_markdown(path):
 
 
 def prose(text):
-    # Historical requests/responses are not current asset references or review decisions.
-    text = LEDGER_HEADING.split(text, maxsplit=1)[0]
-    return FENCES.sub("", text)
+    # Historical requests/responses and fenced examples are not current review decisions.
+    lines, fence = [], None
+    for line in text.splitlines():
+        marker = FENCE_START.fullmatch(line)
+        if fence is not None:
+            if marker and marker[1][0] == fence[0] and len(marker[1]) >= len(fence) and not marker[2].strip():
+                fence = None
+        elif marker:
+            fence = marker[1]
+        elif LEDGER_HEADING.fullmatch(line):
+            break
+        else:
+            lines.append(line)
+    return "\n".join(lines) + "\n"
 
 
 def section(text, title):
     match = re.search(r"^##\s+" + re.escape(title) + r"[^\n]*\n(.*?)(?=^##\s|\Z)", prose(text), re.M | re.S)
     return match[1] if match else ""
+
+
+def review_section(text, title):
+    # Only an exact level-2 heading owns the assertion; reject duplicate review sections.
+    current = prose(text)
+    starts = list(re.finditer(rf"^##[ \t]+{re.escape(title)}[ \t]*$", current, re.M))
+    if len(starts) != 1:
+        return ""
+    body = current[starts[0].end():]
+    return re.split(r"^#{1,2}[ \t]+", body, maxsplit=1, flags=re.M)[0]
+
+
+def fields(text, label):
+    return [item.strip() for item in re.findall(rf"^-[ \t]*{re.escape(label)}[：:][ \t]*([^\n]*)$", text, re.M)]
+
+
+def official_duration_doc(source):
+    if re.search(r"[\s\\]", source):
+        return False
+    try:
+        url = urlsplit(source)
+        if url.scheme != "https" or url.port not in (None, 443) or url.username is not None or url.password is not None:
+            return False
+    except ValueError:
+        return False
+    if url.hostname == "ark.volcengine.com":
+        return bool(re.fullmatch(r"/(?:region:[\w-]+/)?docs/[^/]+/?", url.path))
+    if url.hostname == "docs.volcengine.com":
+        return bool(re.fullmatch(r"/docs/(?:ark|82379)/[^/]+/?", url.path))
+    return False
+
+
+def exact_model_id(value):
+    return (isinstance(value, str) and MODEL_ID.fullmatch(value) and not value.lower().startswith("ep-")
+            and not UNVERSIONED_SEEDANCE.fullmatch(value))
 
 
 def cells(line):
@@ -168,7 +216,7 @@ class Checker:
             # Live authorization and CLI preview are checked separately, not inferred from prose.
             category = next((key for key, pattern in (
                 ("image", r"参考图"), ("voice", r"样音|音色|音频参考"),
-                ("prompt", r"提示词|请求 JSON"), ("relay", r"接力帧|接力")
+                ("prompt", r"提示词|请求 JSON"), ("relay_out", r"^出接[：:]"), ("relay", r"接力帧|接力|^入接[：:]")
             ) if re.search(pattern, label)), None)
             if category:
                 seen.add(category)
@@ -207,6 +255,43 @@ class Checker:
         if not found:
             self.add("tone_header", self.tones_md, "Missing character/speaker_id table header")
 
+    def check_fingerprint(self, path, value, recorded, code):
+        if len(recorded) != 1 or not re.fullmatch(SHA256, recorded[0]):
+            self.add(code, path, f"{value.name} needs exactly one complete SHA-256 from actual review")
+        elif self.film.file_sha256(value).lower() != recorded[0].lower():
+            self.add(code, path, f"{value.name} changed since review. Review the current file before updating its SHA-256")
+
+    def current_generated_files(self, path, text, kind):
+        # Do not enter MarkdownLedger's context: it takes a write lock and migrates old records.
+        ledger = self.film.MarkdownLedger(path)
+        ledger.text = text
+        try:
+            ledger._parse()
+        except RuntimeError as exc:
+            self.add("media_generation_record", path, str(exc))
+            return None
+        for row in sorted(ledger.entries.values(), key=lambda row: row["start"], reverse=True):
+            entry = row["entry"]
+            if (entry.get("kind") != kind or entry.get("status") not in ("completed", "partial")
+                    or entry.get("recovery_dir")):
+                continue
+            fingerprints = entry.get("saved_file_sha256")
+            if fingerprints is None:
+                continue  # Older or manually adopted outputs rely on actual review and the current byte hash.
+            if not isinstance(fingerprints, dict):
+                self.add("media_generation_record", path, "Invalid file identity map in latest successful generation")
+                return None
+            return {Path(name): fingerprints.get(name) for name in entry.get("saved_files", [])}
+        return None
+
+    def check_generated_file(self, path, value, recorded, current):
+        if current is None:
+            return
+        identity = current.get(value)
+        if (not isinstance(identity, str) or not re.fullmatch(SHA256, identity)
+                or len(recorded) != 1 or identity.lower() != recorded[0].lower()):
+            self.add("media_generation_revision", path, f"{value.name} does not match the latest canonical generation; review its current outputs")
+
     def check_tone(self, path, value, prompt):
         self.load_tones()
         rows = self.tones.get(value.resolve(), [])
@@ -220,6 +305,9 @@ class Checker:
             self.add("tone_prompt", path, f"Prompt must include {character} and their exact voice_spec")
         if value.resolve() not in self.checked_tones:
             self.checked_tones.add(value.resolve())
+            recorded = [match[1] if match else "" for label in TONE_HASH_LABEL.finditer(note)
+                        for match in [TONE_HASH.match(note, label.end())]]
+            self.check_fingerprint(path, value, recorded, "tone_fingerprint")
             if value.suffix.lower() == ".mp3":
                 voice = load_sibling("ark_film_voice")
                 if voice.mp3_duration_seconds(value) is None:
@@ -233,9 +321,12 @@ class Checker:
         text = self.read(sidecar)
         if text is None:
             return
-        review = section(text, "验收")
-        if not re.search(r"^-\s*状态[：:]\s*已验收\s*$", review, re.M):
-            self.add("image_unreviewed", path, f"Missing 已验收 status in {sidecar.name}")
+        review = review_section(text, "验收")
+        if fields(review, "状态") != ["已验收"]:
+            self.add("image_unreviewed", path, f"Missing unambiguous 已验收 status in {sidecar.name}")
+        recorded = fields(review, "文件指纹")
+        self.check_fingerprint(path, value, recorded, "image_fingerprint")
+        self.check_generated_file(path, value, recorded, self.current_generated_files(sidecar, text, "image"))
         self.check_sources(sidecar, text)
         matching = [key for key in self.assets if value.stem == key or value.stem.startswith(key + "-")]
         if matching:
@@ -245,7 +336,6 @@ class Checker:
                 self.add("image_asset_mismatch", path, f"Image {value.name} does not declare its asset {key}")
         else:
             self.add("image_asset_review", path, f"Cannot infer an asset ID from {value.name}. Verify its source manually", "warning")
-        self.add("image_identity_review", path, f"Confirm {value.name} still matches the reviewed image", "warning")
 
     def check_relay(self, path, value):
         if value.suffix.lower() != ".png" or not value.stem.endswith("-L"):
@@ -260,13 +350,37 @@ class Checker:
             self.add("relay_source", path, f"Cannot identify previous shot {previous}")
             return
         prior = self.read(candidates[0])
+        review = review_section(prior, "媒体验收") if prior is not None else ""
+        current = self.current_generated_files(candidates[0], prior, "video") if prior is not None else None
         if prior is not None:
-            review = section(prior, "媒体验收")
-            if not re.search(r"^-\s*状态[：:]\s*已验收\s*$", review, re.M):
-                self.add("relay_unreviewed", path, f"Previous shot {previous} lacks 已验收 media status")
+            if fields(review, "状态") != ["已验收"]:
+                self.add("relay_unreviewed", path, f"Previous shot {previous} lacks unambiguous 已验收 media status")
+            recorded = fields(review, "尾帧指纹")
+            self.check_fingerprint(path, value, recorded, "relay_frame_fingerprint")
+            self.check_generated_file(path, value, recorded, current)
         videos = [self.root / "video" / (previous + suffix) for suffix in (".mp4", ".mov")]
-        if not any(video.is_file() and video.stat().st_size for video in videos):
-            self.add("relay_video", path, f"Missing saved previous video {previous}")
+        videos = [video.resolve() for video in videos if video.is_file()]
+        if len(videos) != 1 or not videos[0].is_relative_to(self.root) or not videos[0].stat().st_size:
+            self.add("relay_video", path, f"Need one nonempty previous video {previous} (.mp4 or .mov) under project video/")
+        elif prior is not None:
+            recorded = fields(review, "文件指纹")
+            self.check_fingerprint(path, videos[0], recorded, "relay_video_fingerprint")
+            self.check_generated_file(path, videos[0], recorded, current)
+
+    def check_output_relay(self, path, text, body):
+        labels = fields(prose(text), "输出接力")
+        if not labels:
+            return  # Old shots may not declare an outgoing relay.
+        label = labels[0].strip() if len(labels) == 1 else ""
+        if label == "不适用":
+            if "return_last_frame" in body and body["return_last_frame"] is not False:
+                self.add("output_relay", path, "输出接力：不适用 requires return_last_frame to be false or omitted")
+        else:
+            target = re.fullmatch(rf"供[ \t]+({ID})[ \t]+使用本镜尾帧", label)
+            if label != "用户明确要求尾帧" and (target is None or target[1] == path.stem):
+                self.add("output_relay", path, "Set one 输出接力：不适用, 供 <later-shot-ID> 使用本镜尾帧 or 用户明确要求尾帧")
+            elif body.get("return_last_frame") is not True:
+                self.add("output_relay", path, "An outgoing relay requires return_last_frame=true")
 
     def check_binding(self, path, text, refs, roles, new_format):
         # The 资产绑定 table is what the prompt's 图片N/音频N references are written from.
@@ -324,31 +438,88 @@ class Checker:
         if seen != set(expected):
             self.add("voice_table", path, "Every reference audio needs its own ## 音色绑定 row")
 
-    def check_duration(self, path, text, body, prompt):
-        model = body["model"]
+    def resolved_video_model(self, path, call_id):
         selection = self.film.load_model_selection(self.root) or {}
-        entry = selection.get("models", {}).get("video", {})
-        choices = entry.get("choices")
-        choice = choices.get(model) if isinstance(choices, dict) else None
-        catalog_model = choice.get("model") if isinstance(choice, dict) else None
-        limits = VIDEO_DURATION_LIMITS.get(model)
-        if limits is None and isinstance(catalog_model, str):
-            limits = VIDEO_DURATION_LIMITS.get(catalog_model)
+        choices = selection.get("models", {}).get("video", {}).get("choices")
+        choice = choices.get(call_id) if isinstance(choices, dict) else None
+        choice = choice if isinstance(choice, dict) else {}
+        resolved = choice.get("resolved_model_id")
+        endpoint = call_id.lower().startswith("ep-") or choice.get("kind") == "endpoint"
+        model = call_id if resolved is None and not endpoint else resolved
+        if not exact_model_id(model):
+            self.add("duration_model", path, f"No exact model for {call_id}. Re-select with ark_film_models.py select to record its exact version")
+            return None
+        return model
+
+    def duration_attestation(self, path, labels, model, mode):
+        if not labels:
+            return None
+        parts = [part.strip() for part in labels[0].split("|")] if len(labels) == 1 else []
+        if len(parts) == 6:
+            status, stated_model, stated_mode, span, source, verified_on = parts
+            if (status == "已核验" and stated_model == model and stated_mode == mode and official_duration_doc(source)
+                    and re.fullmatch(r"[0-9]{4}-[0-9]{2}-[0-9]{2}", verified_on)):
+                try:
+                    date.fromisoformat(verified_on)
+                except ValueError:
+                    pass
+                else:
+                    if mode == "edit" and span == "-1":
+                        return (-1, -1)
+                    match = re.fullmatch(r"([1-9][0-9]*)-([1-9][0-9]*)[ \t]+秒", span) if mode != "edit" else None
+                    if match:
+                        low, high = map(int, match.groups())
+                        if low <= high:
+                            return low, high
+        self.add("duration_unverified", path, "时长核验 is pending, ambiguous or invalid; record 已核验 with the exact model, "
+                 f"{mode} mode, matching duration format, an official Ark HTTPS document and a valid YYYY-MM-DD date")
+        return None
+
+    def check_duration(self, path, text, body, prompt, roles):
+        model = self.resolved_video_model(path, body["model"])
+        task = body.get("omni_reference_task_type", "auto")
+        if task not in ("auto", "reference", "edit", "extend"):
+            self.add("video_task", path, "omni_reference_task_type must be auto, reference, edit or extend when specified")
+        strict = any(role in roles for role in ("first_frame", "last_frame"))
+        reference = any(role in roles for role in ("reference_image", "reference_video", "reference_audio"))
+        mode = task if task in ("edit", "extend", "reference") else "strict" if strict else "reference" if reference else "normal"
+        if task == "reference" and not reference:
+            self.add("video_task", path, "An explicit reference task needs a general reference image, video or audio")
+        if "omni_reference_task_type" in body and task in ("auto", "reference", "extend") and model in SEEDANCE_20:
+            self.add("video_task_model", path, "This exact Seedance 2.0 model does not support omni_reference_task_type")
+        current = prose(text)
+        duration_labels = fields(current, "时长核验")
+        attested = self.duration_attestation(path, duration_labels, model, mode)
+        if strict and model in SEEDANCE_25 and body.get("ratio", "adaptive") != "adaptive":
+            self.add("video_ratio", path, "Seedance 2.5 strict first/last-frame mode needs ratio adaptive or omitted")
+        if task in ("edit", "extend"):
+            if "reference_video" not in roles:
+                self.add("video_task_source", path, f"An explicit {task} needs at least one reference_video")
+            if (task == "edit" or model in SEEDANCE_25) and body.get("ratio") != "adaptive":
+                self.add("video_ratio", path, f"An explicit {task} needs ratio adaptive for this model")
+            if task == "extend" and model in SEEDANCE_26:
+                self.add("duration_review", path, "Verify this exact Seedance 2.6 extend ratio, source and task contract against current Ark docs", "warning")
         duration = body.get("duration")
-        if body.get("omni_reference_task_type") == "edit":
+        if task == "edit":
+            if model not in SEEDANCE_25 | SEEDANCE_26:
+                self.add("video_task_model", path, "Explicit edit requires a supported exact Seedance 2.5 or 2.6 model")
             if type(duration) is not int or duration != -1:
-                self.add("video_duration", path, "An explicit video edit needs duration -1; fixed-duration storyboard generation is a different task")
+                self.add("video_duration", path, "An explicit video edit needs integer duration -1")
             else:
-                self.add("duration_review", path, "Video edit inherits the source length; verify model support, source and timeline separately", "warning")
+                self.add("duration_review", path, "Video edit inherits the source length; verify model support, the selected source length and timeline separately", "warning")
             return
         if type(duration) is not int or duration <= 0:
             self.add("video_duration", path, "Set duration to an explicit positive integer in seconds for a planned shot; do not use the model default or -1")
             return
-        if limits is None:
-            self.add("duration_review", path, "No local duration rule for this selected model; verify the exact model and task against the current Ark contract", "warning")
-        elif not limits[0] <= duration <= limits[1]:
+        limits = VIDEO_DURATION_LIMITS.get(model)
+        if model is not None and limits is None and attested is None:
+            if not duration_labels:
+                self.add("duration_unverified", path, f"No built-in {mode} duration rule for {model}; add a current Ark duration attestation (时长核验)")
+        elif limits and not limits[0] <= duration <= limits[1]:
             self.add("video_duration", path, f"Selected model {model} supports {limits[0]}–{limits[1]} whole seconds; duration is {duration}")
-        header = prose(text).split("\n##", 1)[0]
+        elif attested and not attested[0] <= duration <= attested[1]:
+            self.add("video_duration", path, f"Recorded {mode} duration range for {model} is {attested[0]}–{attested[1]} whole seconds; duration is {duration}")
+        header = re.split(r"^##[ \t]+", current, maxsplit=1, flags=re.M)[0]
         labels = SHOT_DURATION.findall(header)
         value = re.match(r"([0-9]+)[ \t]*秒(?=$|\s|[，,；;])", labels[0]) if len(labels) == 1 else None
         if value is None or int(value[1]) != duration:
@@ -360,7 +531,7 @@ class Checker:
               or any(left[1] != right[0] for left, right in zip(ranges, ranges[1:]))):
             self.add("prompt_duration", path, "Prompt time ranges must run continuously from 0 to request duration")
 
-    def check_shot(self, path):
+    def check_shot(self, path, expected_request=None):
         path = Path(path).resolve()
         text = self.read(path)
         if text is None:
@@ -369,18 +540,10 @@ class Checker:
         self.check_sources(path, text)
         self.check_gate(path, text)
         try:
-            current = LEDGER_HEADING.split(text, maxsplit=1)[0]
-            request_section = re.search(r"^##\s+请求 JSON\s*\n(.*?)(?=^##\s|\Z)", current, re.M | re.S)
-            blocks = self.film.JSON_BLOCK_RE.findall(request_section[1]) if request_section else []
-            if len(blocks) != 1:
-                raise ValueError("Keep exactly one JSON block under ## 请求 JSON")
-            body = json.loads(blocks[0])
-            if not isinstance(body, dict):
-                raise ValueError("Expected a JSON object")
-            if body != self.film.request_from_markdown(path, "video"):
-                raise ValueError("Executor request differs from the current request section")
-            if self.film.body_kind(body) != "video":
-                raise ValueError("Expected video request with model and content[]")
+            body = self.film.request_from_markdown(path, "video", text=text)
+            if expected_request is not None and self.film.json_hash(body) != self.film.json_hash(expected_request):
+                raise ValueError("the request changed before preflight; review the updated shot and start again")
+            self.check_output_relay(path, text, body)
             content = body["content"]
             texts = [item.get("text") for item in content if isinstance(item, dict) and item.get("type") == "text"]
             if len(texts) != 1 or not isinstance(texts[0], str) or not texts[0].strip():
@@ -447,7 +610,8 @@ class Checker:
             self.check_binding(path, text, refs, roles, new_format)
             self.check_voice_table(path, text, audio_items, new_format)
             gate = section(text, "汇合门")
-            for label, used in ((r"参考图", local_images), (r"样音|音色|音频参考", local_audio), (r"接力帧|接力", local_relays)):
+            for label, used in ((r"参考图", local_images), (r"样音|音色|音频参考", local_audio),
+                                (r"接力帧|接力|^入接[：:]", local_relays)):
                 if used:
                     rows = [cells(line) for line in gate.splitlines() if line.startswith("|")]
                     if not any(len(row) >= 2 and re.search(label, row[0]) and row[1] == "通过" for row in rows):
@@ -466,7 +630,7 @@ class Checker:
             if "reference_audio" in roles and any(role in roles for role in ("first_frame", "last_frame")):
                 self.add("audio_frame_conflict", path, "Reference audio conflicts with strict first/last-frame mode")
             if self.check_model(body, path):
-                self.check_duration(path, text, body, prompt)
+                self.check_duration(path, text, body, prompt, roles)
                 self.film.plan_request(body, "video", self.root)
         except (OSError, ValueError, KeyError, TypeError, self.film.NotSubmitted) as exc:
             self.add("request_invalid", path, str(exc))
@@ -484,24 +648,26 @@ class Checker:
             return False
         return True
 
-    def run(self, shots):
+    def run(self, shots, expected_request=None):
         self.index_assets()
         shots = list(shots)
         if not shots:
             self.add("storyboard_missing", self.root, "No storyboard Markdown selected")
+        if expected_request is not None and len(shots) != 1:
+            raise ValueError("an expected request belongs to exactly one shot")
         for shot in shots:
-            self.check_shot(shot)
+            self.check_shot(shot, expected_request=expected_request)
         return {"ok": not any(item["level"] == "error" for item in self.issues),
                 "shots_checked": len(shots), "issues": self.issues,
                 "manual_checks": ["Current model/schema and account access", "Actual media quality and audition",
                                   "Sample duration limits for the selected model", "Authorization for this specific generation"]}
 
 
-def check_project(root, shots=None, film=None, assets_dir=None, tones_md=None, storyboard_dir=None):
+def check_project(root, shots=None, film=None, assets_dir=None, tones_md=None, storyboard_dir=None, *, expected_request=None):
     root = Path(root).resolve()
     selected = [local_path(str(path), root) for path in shots] if shots is not None else sorted(
         local_path(str(storyboard_dir or "storyboard"), root).rglob("*.md"))
-    return Checker(root, film, assets_dir, tones_md).run(selected)
+    return Checker(root, film, assets_dir, tones_md).run(selected, expected_request=expected_request)
 
 
 def main(argv=None):

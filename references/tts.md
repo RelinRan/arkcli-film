@@ -8,7 +8,7 @@
 
 ## 前置条件
 
-- **身份**：`arkcli +gen --modality audio` 面向 Agent Plan 个人版/企业版（profile `agent-plan` / `agent-plan-team`）。动手前用 `arkcli auth status` 只读核对当前 profile 与套餐状态；需要用另一个 profile 时用脚本的 `--profile`，它只作用于本次调用，不改默认 profile 或 Key。资源查询失败不能宣称开通或未开通，也不得通过购买、开通或切换默认 profile 来“查清”。
+- **身份**：`arkcli +gen --modality audio` 面向 Agent Plan 个人版/企业版（profile `agent-plan` / `agent-plan-team`）。动手前按 [models.md](models.md) 只读核对当前 profile 与套餐证据；配置存在和客户端预览都不是语音权益证据；需要用另一个 profile 时用脚本的 `--profile`，它只作用于本次调用，不改默认 profile 或 Key。资源查询失败不能宣称开通或未开通，也不得通过购买、开通或切换默认 profile 来“查清”。
 - **模型**：没有内置默认值。先生成模型清单（`python scripts/ark_film_models.py list`），由用户在“可选”的语音模型中选定，再用 `select` 记录到项目 `settings/models.json`（见 [models.md](models.md)）。`ark_film_voice.py` 用 `--model` 指定，省略时用记录的语音默认值，两者都必须是记录过的调用 ID；arkcli 1.0.50 的 `+gen --modality audio` 只接受 `doubao-seed-tts-2.0`（官方文档中资源 ID 为 `seed-tts-2.0`）。清单里没有可选模型时如实报告，不猜模型 ID。
 - **授权**：语音/TTS 生成必须取得用户对这次音频生成的明确授权。图片/视频执行器的 `--confirm` 不等于 TTS 授权，编写提示词的授权也不等于媒体生成授权。
 - **都没有时**：清单的语音一栏没有可选模型时（未开通或未配置、手工两组），先看下文“备选来源”；两条路径都不可用就列为阻塞项并报告，不回退到外部语音服务，不伪造样音。
@@ -70,16 +70,16 @@ python scripts/ark_film_voice.py ... --confirm
 | `--speech-rate` / `--loudness-rate` | 语速、音量，取值 -50～100 |
 | `--emotion` / `--additions` | 情绪及透传给 TTS 的其他参数（JSON 对象）；取值以当期 CLI 帮助和官方文档为准 |
 | `--sample-rate` | 采样率，默认 24000 |
-| `--no-ledger` | 配合 `--confirm`：只保存样音，不改 `tones.md`（随后按模板手工登记） |
+| `--no-ledger` | 配合 `--confirm`：只保存到未被台账绑定且尚不存在的新路径，不改 `tones.md`（随后按模板手工登记，原音色绑定不变） |
 | `--note` | 追加到 `tones.md` 备注列的说明 |
 
-`--confirm` 的结果是一段 JSON 摘要（`tone_path`、`duration_s`、`duration_ok`、`version`、`tones_md_updated`、`backups`、`log_id`、`usage` 等）和一行提示。合成失败时不落盘、不改台账。CLI 报错但暂存目录里已有完整 MP3 时，样音照常保存并带 WARNING 说明；保存的文件不是可解析的 MP3 时不绑定角色，复制到 `back/tones/<角色名>-unverified-<时间>.mp3` 供人工检查。失败不自动重试，再次合成需要用户授权。
+`--confirm` 的结果是一段 JSON 摘要（`tone_path`、`duration_s`、`duration_ok`、`version`、`tones_md_updated`、`sha256`、`backups`、`log_id`、`usage` 等）和一行提示。合成前先验证台账和目标路径。若 Ark 已产生样音、但本地无法安装或登记，新文件另存 `back/tones/` 并报告路径；复制失败则保留暂存路径，优先本地恢复，不重复合成。CLI 报错但已有完整 MP3 时可照常保存并报告警告；不可解析的 MP3 不绑定，只留作人工核查。没有可恢复样音时不自动重试，再次合成仍须另获授权。
 
 ## 试听与台账状态
 
 1. 新样音在 `tones.md` 的备注中记为“待试听”。
 2. 请用户试听：音色是否符合角色声音设定、多音字读音是否正确、有无电噪或截断、内容是否中性。agent 不能代替用户试听，也不能凭文件存在宣称音色合格。
-3. 用户确认后，把该行备注中的“待试听”改为“已确认”。只有“已确认”的样音才能通过汇合门。
+3. 用户确认后，把该行备注中的“待试听”改为“已确认”。保留同一备注中的 `sha256=<64 位十六进制>`；只有试听已确认、指纹与实际文件一致的样音才能通过汇合门。旧台账和手工样音须实际试听后登记当前文件指纹，不沿用旧文件状态。
 4. 重新生成同一角色时版本号递增（v2、v3……），旧样音与旧台账在 `back/tones/`；换音色、改 `voice_spec` 后，复核所有引用该角色的分镜提示词。
 5. 台账格式、手工维护与情绪变体写法见 [templates/tones.md](templates/tones.md)。`speaker_id` 只记录样音的 TTS 来源，不是 Ark API 字段；分镜请求 JSON 用 `@tones/<角色名>.mp3` 引用样音文件。
 
