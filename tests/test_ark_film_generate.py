@@ -1065,7 +1065,9 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         script = self.project / "screenplay" / "episode-001.md"
         script.parent.mkdir(exist_ok=True)
         script.write_text("## EP001-S001 外景·街口·清晨\n", encoding="utf-8")
+        body.setdefault("duration", 5)
         extra = ("- 剧本：`screenplay/episode-001.md` / EP001-S001\n"
+                 f"- 时长：{body['duration']} 秒\n"
                  "- 资产：`assets/character.md` / [C01]\n"
                  + ("" if legacy else binding_tables(body)) +
                  "## 汇合门\n\n| 检查项 | 结论 |\n|---|---|\n"
@@ -1530,6 +1532,17 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         self.assertEqual(code, 1)
         self.assertIn("asset_source", errors)
         self.assertEqual(self.calls, [])
+        self.assertEqual(shot.read_bytes(), before)
+
+    def test_out_of_range_shot_is_blocked_before_cli_or_record_creation(self):
+        model = "doubao-seedance-2-5-flash-261115"
+        select_models(self.project, video=(model,))
+        shot = self.shot({"model": model, "duration": 31, "content": [{"type": "text", "text": "0s-31s：镜头"}],
+                          "watermark": False})
+        before = shot.read_bytes()
+        code, _, errors = self.run_main([str(shot), "--kind", "video", "--confirm"])
+        self.assertEqual((code, self.calls), (1, []))
+        self.assertIn("[video_duration]", errors)
         self.assertEqual(shot.read_bytes(), before)
 
     def reviewed_image(self):

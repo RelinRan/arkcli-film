@@ -11,6 +11,14 @@
 
 每个拆分镜独立保存为 `storyboard/EP001-S001-001.md`、`storyboard/EP001-S001-002.md`，镜号三位递增；每镜保留所属场次、资产及状态引用。新建分镜文档时以 [templates/storyboard-shot.md](templates/storyboard-shot.md) 为骨架。已有项目遵循用户/项目现行编号，不擅自改名或迁移。
 
+## 按所选模型分配时长
+
+1. **先查限制，再拆镜。** 以本镜请求实际使用的 `model` 为准：从 `settings/models.json` 查用户选择；若是 `ep-*`，核对它当前绑定的模型和版本。按任务模式核对 Ark 的 [创建视频生成任务 API](https://ark.volcengine.com/region:cn-beijing/docs/create-video-generation-task-api) 和对应模型说明、本机 CLI schema，在分镜头部记下模型、任务、支持范围、来源和核验日期。不同型号或任务不沿用上一镜的范围；拿不到证据时只写叙事草案，标注“生成时长待核验”，不提交。
+2. **按剧情需要选档，不按上限切块。** 估算动作、对白、走位、运镜和反应停顿，为本镜选一个模型支持的实际时长。超过上限就按自然动作或叙事节拍拆成连续镜头，安排首尾衔接；短于下限时优先并入兼容的相邻节拍或给必要的反应留时间。不能为了凑秒数加无关动作，也不能压缩对白或删减剧情。无法同时满足模型限制和集/场时长时，先报告差异，不改上游目标。
+3. **用同一个秒数。** 普通生成明确填写整数秒：分镜头部 `- 时长：N 秒`、镜头设计的事件和对白时间窗、提示词时间段、请求 JSON 的 `duration` 都按同一个 N；提示词时间段从 0 连续覆盖到 N。计划镜头不用 `duration: -1` 或省略 `duration` 把长度交给模型。明确的视频编辑任务另算：Seedance 2.5/2.6 的 `omni_reference_task_type: "edit"` 只收 `duration: -1`，输出跟随源视频，不能用作精确的拆镜时长。换模型或改任务模式后重核并同步这些字段。
+
+**2026-12-23 火山方舟验证示例（不是通用默认值）**：选 Seedance 2.5 Flash（`doubao-seedance-2-5-flash-261115`）普通生成时，可明确指定 **4–30 秒的整数**；2.6 系列同档，2.0 系列是 **4–15 秒**。这是输出时长，不是参考视频或参考音频的长度。实际交付时长以成片帧数或媒体探测结果为准，不把查询 API 返回的整数约数当成精确片长。来源：[Seedance 2.5/2.6 模型文档](https://ark.volcengine.com/region:cn-beijing/docs/seedance-2-5-and-2-6)、[创建视频生成任务 API](https://ark.volcengine.com/region:cn-beijing/docs/create-video-generation-task-api) 的 `duration`。
+
 ## 镜头设计表、资产绑定表与音色绑定表
 
 每镜分镜 Markdown 按模板的固定顺序组织；视频提示词不另起一套说法，而是由这些表格融合而成：

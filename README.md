@@ -346,6 +346,8 @@ See [references/deliverables.md](references/deliverables.md) (Chinese).
 
 ### Typical production flow
 
+Plan each shot against the selected Ark video model and task type, not a fixed template length. The shot header, prompt timeline and request `duration` must agree. See [the storyboard rules](references/storyboard.md) (Chinese).
+
 Before the parallel tracks start, the user chooses the video, image and TTS models from Ark's supported, activated models for the account (`python scripts/ark_film_models.py list`, then `select`); every request and voice sample afterwards uses only the recorded models.
 
 1. Complete and lock the screenplay, story facts, and episode duration.

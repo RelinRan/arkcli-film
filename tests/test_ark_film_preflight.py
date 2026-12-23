@@ -24,7 +24,8 @@ class PreflightTests(unittest.TestCase):
         self.root = Path(self.temp.name).resolve() / "project"
         self.write("assets/character.md", "## C01 林云舟\n")
         self.write("screenplay/episode-001.md", "## EP001-S001 外景·街口·清晨\n")
-        self.body = {"model": "model-test", "content": [{"type": "text", "text": "林云舟站在街口，画面无字幕。"}], "watermark": False}
+        self.body = {"model": "model-test", "duration": 5,
+                     "content": [{"type": "text", "text": "林云舟站在街口，画面无字幕。"}], "watermark": False}
         self.shot = self.root / "storyboard/EP001-S001-002.md"
         # The project's recorded model selection (settings/models.json), as ark_film_models.py select writes it.
         self.selection = self.write("settings/models.json", json.dumps({"schema": "arkcli-film.models.v1", "models": {
@@ -61,6 +62,7 @@ class PreflightTests(unittest.TestCase):
         prompt = self.body["content"][0]["text"]
         self.write(self.shot.relative_to(self.root), (
             "# EP001-S001-002\n- 剧本：`screenplay/episode-001.md` / EP001-S001\n"
+            f"- 时长：{self.body.get('duration', 5)} 秒\n"
             "- 资产：`assets/character.md` / [C01]\n- 接力：" + relay + "\n"
             + (self.binding_tables(self.body) if tables else "")
             + "## " + heading + "\n\n[SEEDANCE]提示词：" + prompt + "\n\n"
@@ -129,6 +131,57 @@ class PreflightTests(unittest.TestCase):
         film = preflight.load_sibling("ark_film_generate")
         with mock.patch.object(film, "check_model_selection", None):  # an executor copied from an older skill version
             self.assertIn("script_version", {item["code"] for item in preflight.check_project(self.root, [self.shot], film=film)["issues"]})
+
+    def test_duration_limits_come_from_the_selected_model_or_endpoint(self):
+        flash = "doubao-seedance-2-5-flash-261115"
+        fast = "doubao-seedance-2-0-fast-260128"
+        self.selection.write_text(json.dumps({"models": {"video": {
+            "allowed": [flash, fast, "ep-test"], "choices": {"ep-test": {"model": "doubao-seedance-2-5-flash"}}
+        }}}), encoding="utf-8")
+        for model, seconds, valid in ((flash, 3, False), (flash, 4, True), (flash, 30, True),
+                                      (flash, 31, False), (fast, 15, True), (fast, 16, False),
+                                      ("ep-test", 30, True), ("ep-test", 31, False)):
+            with self.subTest(model=model, seconds=seconds):
+                self.body.update(model=model, duration=seconds)
+                self.refresh()
+                result = self.check()
+                self.assertEqual(result["ok"], valid, result)
+                self.assertNotIn("duration_review", {issue["code"] for issue in result["issues"]})
+
+    def test_duration_must_be_explicit_and_match_the_shot_and_prompt(self):
+        for invalid in (None, -1, 0, True, 5.0, "5"):
+            with self.subTest(duration=invalid):
+                self.body["duration"] = invalid
+                self.refresh()
+                self.assertEqual(self.codes(), {"video_duration"})
+        self.body.pop("duration")
+        self.refresh()
+        self.assertEqual(self.codes(), {"video_duration"})
+        self.body.update(duration=5)
+        for prompt, expected in (("0s-2s：开场\n2–5秒：结尾", set()),
+                                 ("0s-2s：开场\n3s-5s：留空", {"prompt_duration"}),
+                                 ("0s-3s：开场\n2s-5s：重叠", {"prompt_duration"}),
+                                 ("0s-6s：超出", {"prompt_duration"})):
+            self.body["content"][0]["text"] = prompt
+            self.refresh()
+            self.assertEqual(self.codes(), expected)
+        self.body["content"][0]["text"] = "0s-5s：开场至结尾"
+        self.refresh()
+        self.edit("- 时长：5 秒", "- 时长：6 秒")
+        self.assertEqual(self.codes(), {"shot_duration"})
+        self.edit("- 时长：6 秒\n", "")
+        self.assertEqual(self.codes(), {"shot_duration"})
+
+    def test_unknown_duration_rule_and_explicit_edit_are_flagged_for_review(self):
+        result = self.check()
+        self.assertTrue(result["ok"])
+        self.assertIn("duration_review", {issue["code"] for issue in result["issues"]})
+        self.body.update(omni_reference_task_type="edit")
+        self.refresh()
+        self.assertEqual(self.codes(), {"video_duration"})
+        self.body.update(duration=-1)
+        self.refresh()
+        self.assertIn("Video edit inherits the source length", str(self.check()["issues"]))
 
     def test_asset_duplicates_and_missing_ids(self):
         self.write("assets/props.md", "## C01 同名ID\n")
@@ -431,10 +484,11 @@ class PreflightTests(unittest.TestCase):
         template = (SCRIPTS.parent / "references/templates/storyboard-shot.md").read_text("utf-8")
         request = re.search(r"```json\s*\n(.*?)\n```", template, re.S)
         self.body = json.loads(request[1])
-        self.body["model"] = "model-test"
-        prompt = "林云舟站在街口，画面无字幕。"
+        self.body.update(model="model-test", duration=7)
+        prompt = "0s-7s：林云舟站在街口，画面无字幕。"
         self.body["content"][0]["text"] = prompt
         text = template[:request.start(1)] + json.dumps(self.body, ensure_ascii=False) + template[request.end(1):]
+        text = text.replace("[待填：本镜整数秒，与请求 JSON 的 duration 一致]", "7")
         text = text.replace("[C01 角色]、[P010 服装]、[SC003 场景]、[SND002 雨声]", "[C01 角色]")
         text = re.sub(r"^- 接力：.*$", "- 接力：不适用", text, flags=re.M)
         text = re.sub(r"^\[SEEDANCE\]提示词：.*$", "[SEEDANCE]提示词：" + prompt, text, flags=re.M)

@@ -18,6 +18,19 @@ PROMPT_HEADINGS = ("视频提示词", "对应的全部提示词内容")  # curre
 MEDIA_WORDS = {"image_url": "图片", "video_url": "视频", "audio_url": "音频"}
 MEDIA_ROLES = ("first_frame", "last_frame", "reference_image", "reference_video", "reference_audio")
 NOT_APPLICABLE = {"不适用", "无"}
+SHOT_DURATION = re.compile(r"^-[ \t]*时长[：:][ \t]*([^\n]+)", re.M)
+PROMPT_INTERVAL = re.compile(r"^[ \t]*(\d+)(?:\s*[sS秒])?[ \t]*[-–—~～至][ \t]*(\d+)\s*[sS秒][ \t]*[：:]", re.M)
+# Published family rules, verified 2026-12-23 against Ark's Create Video Generation Task API.
+# Full IDs are listed explicitly; endpoint IDs use the catalog name recorded by `models select`.
+SEEDANCE_DURATIONS = {
+    "doubao-seedance-2-6": ("261215", 30), "doubao-seedance-2-6-flash": ("261215", 30),
+    "doubao-seedance-2-5": ("260628", 30), "doubao-seedance-2-5-flash": ("261115", 30),
+    "doubao-seedance-2-0": ("260128", 15), "doubao-seedance-2-0-fast": ("260128", 15),
+    "doubao-seedance-2-0-mini": ("260615", 15),
+}
+VIDEO_DURATION_LIMITS = {name + suffix: (4, max_seconds)
+                         for name, (version, max_seconds) in SEEDANCE_DURATIONS.items()
+                         for suffix in ("", "-" + version)}
 
 
 def load_sibling(name):
@@ -311,6 +324,42 @@ class Checker:
         if seen != set(expected):
             self.add("voice_table", path, "Every reference audio needs its own ## 音色绑定 row")
 
+    def check_duration(self, path, text, body, prompt):
+        model = body["model"]
+        selection = self.film.load_model_selection(self.root) or {}
+        entry = selection.get("models", {}).get("video", {})
+        choices = entry.get("choices")
+        choice = choices.get(model) if isinstance(choices, dict) else None
+        catalog_model = choice.get("model") if isinstance(choice, dict) else None
+        limits = VIDEO_DURATION_LIMITS.get(model)
+        if limits is None and isinstance(catalog_model, str):
+            limits = VIDEO_DURATION_LIMITS.get(catalog_model)
+        duration = body.get("duration")
+        if body.get("omni_reference_task_type") == "edit":
+            if type(duration) is not int or duration != -1:
+                self.add("video_duration", path, "An explicit video edit needs duration -1; fixed-duration storyboard generation is a different task")
+            else:
+                self.add("duration_review", path, "Video edit inherits the source length; verify model support, source and timeline separately", "warning")
+            return
+        if type(duration) is not int or duration <= 0:
+            self.add("video_duration", path, "Set duration to an explicit positive integer in seconds for a planned shot; do not use the model default or -1")
+            return
+        if limits is None:
+            self.add("duration_review", path, "No local duration rule for this selected model; verify the exact model and task against the current Ark contract", "warning")
+        elif not limits[0] <= duration <= limits[1]:
+            self.add("video_duration", path, f"Selected model {model} supports {limits[0]}–{limits[1]} whole seconds; duration is {duration}")
+        header = prose(text).split("\n##", 1)[0]
+        labels = SHOT_DURATION.findall(header)
+        value = re.match(r"([0-9]+)[ \t]*秒(?=$|\s|[，,；;])", labels[0]) if len(labels) == 1 else None
+        if value is None or int(value[1]) != duration:
+            self.add("shot_duration", path, "Set one '- 时长：N 秒' in the shot header matching request duration")
+        ranges = [(int(start), int(end)) for start, end in PROMPT_INTERVAL.findall(prompt)]
+        if not ranges:
+            self.add("prompt_duration_review", path, "No standard time ranges found; verify the prompt covers the planned shot length", "warning")
+        elif (ranges[0][0] != 0 or ranges[-1][1] != duration or any(start >= end for start, end in ranges)
+              or any(left[1] != right[0] for left, right in zip(ranges, ranges[1:]))):
+            self.add("prompt_duration", path, "Prompt time ranges must run continuously from 0 to request duration")
+
     def check_shot(self, path):
         path = Path(path).resolve()
         text = self.read(path)
@@ -417,6 +466,7 @@ class Checker:
             if "reference_audio" in roles and any(role in roles for role in ("first_frame", "last_frame")):
                 self.add("audio_frame_conflict", path, "Reference audio conflicts with strict first/last-frame mode")
             if self.check_model(body, path):
+                self.check_duration(path, text, body, prompt)
                 self.film.plan_request(body, "video", self.root)
         except (OSError, ValueError, KeyError, TypeError, self.film.NotSubmitted) as exc:
             self.add("request_invalid", path, str(exc))
@@ -426,7 +476,7 @@ class Checker:
         check = getattr(self.film, "check_model_selection", None)
         if check is None:
             self.add("script_version", path, "ark_film_generate.py beside this checker is older and cannot verify the model selection; copy the current version")
-            return True
+            return False
         try:
             check(self.root, "video", body["model"])
         except self.film.ModelNotSelected as exc:
