@@ -2,6 +2,8 @@
 
 Use this workflow whenever writing, revising, or reviewing a storyboard or Seedance shot prompt. Camera choices must clarify story information, character relationships, action geography, and emotional change. Do not add movement merely for visual activity.
 
+This is the skill’s own directing workflow. Ark’s [Gallery production workflow](https://ark.volcengine.com/region:cn-beijing/docs/create-videos-with-literary-copyright) is a reference, not a required process. For prompt wording, camera direction, and generation limits, verify the official Ark docs for the exact selected Seedance model and task mode before finalizing the shot. See [storyboard.md](storyboard.md).
+
 ## 1. Read the scene before choosing shots
 
 For each scene, identify:
