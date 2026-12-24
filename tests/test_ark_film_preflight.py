@@ -275,18 +275,21 @@ class PreflightTests(unittest.TestCase):
         self.assertEqual(self.codes(), {"video_task_source"})
         self.media("video", url="https://example.invalid/source.mp4")
         self.assertTrue(self.check()["ok"], self.check())
-        self.body.update(ratio="16:9")
-        self.refresh()
-        self.assertEqual(self.codes(), {"video_ratio"})
-        for model in (SEEDANCE_26, SEEDANCE_20, "model-test"):
-            with self.subTest(model=model):
-                self.body.update(model=model)
+        # extend requires ratio adaptive for 2.5 and 2.6; ratio is moot for unsupported 2.0.
+        for model, ratio, expected in ((SEEDANCE_25, "16:9", {"video_ratio"}),
+                                       (SEEDANCE_26, "16:9", {"video_ratio"}),
+                                       (SEEDANCE_26, "adaptive", set()),
+                                       (SEEDANCE_20, "adaptive", {"video_task_model"}),
+                                       ("model-test", "16:9", set())):
+            with self.subTest(model=model, ratio=ratio):
+                self.body.update(model=model, ratio=ratio)
                 self.selection.write_text(json.dumps({"models": {"video": {"allowed": [model]}}}), encoding="utf-8")
                 self.refresh(header=self.duration_label(model=model, mode="extend"))
-                self.assertEqual(self.codes(), {"video_task_model"} if model == SEEDANCE_20 else set())
-                if model == "model-test":
-                    self.refresh(header=self.duration_label(model=model, mode="reference"))
-                    self.assertEqual(self.codes(), {"duration_unverified"})
+                self.assertEqual(self.codes(), expected)
+        self.body.update(model="model-test", ratio="adaptive")
+        self.selection.write_text(json.dumps({"models": {"video": {"allowed": ["model-test"]}}}), encoding="utf-8")
+        self.refresh(header=self.duration_label(model="model-test", mode="reference"))
+        self.assertEqual(self.codes(), {"duration_unverified"})
 
     def test_asset_duplicates_and_missing_ids(self):
         self.write("assets/props.md", "## C01 同名ID\n")

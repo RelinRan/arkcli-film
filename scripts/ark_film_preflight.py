@@ -26,7 +26,7 @@ SHOT_DURATION = re.compile(r"^-[ \t]*时长[：:][ \t]*([^\n]+)", re.M)
 PROMPT_INTERVAL = re.compile(r"^[ \t]*(\d+)(?:\s*[sS秒])?[ \t]*[-–—~～至][ \t]*(\d+)\s*[sS秒][ \t]*[：:]", re.M)
 # Exact model rules only. Durations and task-type contracts (edit/extend/first-last-frame)
 # follow references/official/seedance-2-5-and-2-6.md (retrieved 2026-12-24): 2.5 and 2.6
-# durations are 4-30 whole seconds, and edit requires duration -1 / ratio adaptive.
+# durations are 4-30 whole seconds, edit requires duration -1, and edit/extend require ratio adaptive.
 SEEDANCE_25 = {"doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"}
 SEEDANCE_26 = {"doubao-seedance-2-6-261215", "doubao-seedance-2-6-flash-261215"}
 SEEDANCE_20 = {"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615"}
@@ -530,10 +530,8 @@ class Checker:
         if task in ("edit", "extend"):
             if "reference_video" not in roles:
                 self.add("video_task_source", path, f"An explicit {task} needs at least one reference_video")
-            if (task == "edit" or model in SEEDANCE_25) and body.get("ratio") != "adaptive":
+            if model in SEEDANCE_25 | SEEDANCE_26 and body.get("ratio") != "adaptive":
                 self.add("video_ratio", path, f"An explicit {task} needs ratio adaptive for this model")
-            if task == "extend" and model in SEEDANCE_26:
-                self.add("duration_review", path, "Verify this exact Seedance 2.6 extend ratio, source and task contract against current Ark docs", "warning")
         duration = body.get("duration")
         if task == "edit":
             if model not in SEEDANCE_25 | SEEDANCE_26:
