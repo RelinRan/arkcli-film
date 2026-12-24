@@ -290,7 +290,8 @@ class Checker:
         elif self.film.file_sha256(value).lower() != recorded[0].lower():
             self.add(code, path, f"{value.name} changed since review. Review the current file before updating its SHA-256")
 
-    def current_generated_files(self, path, text, kind):
+    def generation_maps(self, path, text, kind):
+        # Canonical generation identity maps (file -> saved SHA-256), most recent first.
         # Do not enter MarkdownLedger's context: it takes a write lock and migrates old records.
         ledger = self.film.MarkdownLedger(path)
         ledger.text = text
@@ -299,6 +300,7 @@ class Checker:
         except RuntimeError as exc:
             self.add("media_generation_record", path, str(exc))
             return None
+        maps = []
         for row in sorted(ledger.entries.values(), key=lambda row: row["start"], reverse=True):
             entry = row["entry"]
             if (entry.get("kind") != kind or entry.get("status") not in ("completed", "partial")
@@ -308,18 +310,28 @@ class Checker:
             if fingerprints is None:
                 continue  # Older or manually adopted outputs rely on actual review and the current byte hash.
             if not isinstance(fingerprints, dict):
-                self.add("media_generation_record", path, "Invalid file identity map in latest successful generation")
+                self.add("media_generation_record", path, "Invalid file identity map in a successful generation")
                 return None
-            return {Path(name): fingerprints.get(name) for name in entry.get("saved_files", [])}
-        return None
+            maps.append({Path(name): fingerprints.get(name) for name in entry.get("saved_files", [])})
+        return maps
 
-    def check_generated_file(self, path, value, recorded, current):
-        if current is None:
+    def check_generated_file(self, path, value, recorded, maps):
+        # Block only when the reviewed file matches an earlier generation while a later one delivered a
+        # different file (the review still points at the old output). A file replaced by hand - one whose
+        # bytes match no generation record - may simply be re-reviewed, so it is not flagged here.
+        if not maps or len(recorded) != 1 or not re.fullmatch(SHA256, recorded[0]):
             return
-        identity = current.get(value)
-        if (not isinstance(identity, str) or not re.fullmatch(SHA256, identity)
-                or len(recorded) != 1 or identity.lower() != recorded[0].lower()):
-            self.add("media_generation_revision", path, f"{value.name} does not match the latest canonical generation; review its current outputs")
+        reviewed = recorded[0].lower()
+        latest = maps[0].get(value)
+        if isinstance(latest, str) and re.fullmatch(SHA256, latest) and latest.lower() == reviewed:
+            return  # matches the latest canonical generation
+        for older in maps[1:]:
+            previous = older.get(value)
+            if isinstance(previous, str) and re.fullmatch(SHA256, previous) and previous.lower() == reviewed:
+                self.add("media_generation_revision", path,
+                         f"{value.name} matches an earlier generation, not the latest canonical output; "
+                         f"review the latest output or regenerate")
+                return
 
     def check_tone(self, path, value, prompt):
         self.load_tones()
@@ -360,7 +372,7 @@ class Checker:
             self.add("image_unreviewed", path, f"Missing unambiguous 已验收 status in {sidecar.name}")
         recorded = fields(review, "文件指纹")
         self.check_fingerprint(path, value, recorded, "image_fingerprint")
-        self.check_generated_file(path, value, recorded, self.current_generated_files(sidecar, text, "image"))
+        self.check_generated_file(path, value, recorded, self.generation_maps(sidecar, text, "image"))
         self.check_sources(sidecar, text)
         if keyframe:
             return  # a keyframe belongs to its shot; no asset ID is inferred from its file name
@@ -386,7 +398,7 @@ class Checker:
             return
         prior = self.read(candidates[0])
         review = review_section(prior, "媒体验收") if prior is not None else ""
-        current = self.current_generated_files(candidates[0], prior, "video") if prior is not None else None
+        current = self.generation_maps(candidates[0], prior, "video") if prior is not None else None
         if prior is not None:
             if fields(review, "状态") != ["已验收"]:
                 self.add("relay_unreviewed", path, f"Previous shot {previous} lacks unambiguous 已验收 media status")
