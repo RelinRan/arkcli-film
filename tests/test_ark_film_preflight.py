@@ -482,13 +482,13 @@ class PreflightTests(unittest.TestCase):
 
     def relay_fixture(self, reviewed=True):
         previous = "EP001-S001-001"
-        frame = self.write(f"reference/relay/{previous}-L.png", b"frame")
+        frame = self.write(f"reference/frames/{previous}-L.png", b"frame")
         video = self.write(f"video/{previous}.mp4", b"video")
         review = "## 媒体验收\n- 状态：" + ("已验收" if reviewed else "待验收") + "\n"
         if reviewed:
             review += f"- 文件指纹：{sha256(video)}\n- 尾帧指纹：{sha256(frame)}\n"
         prior = self.write(f"storyboard/{previous}.md", review)
-        self.media(url=f"@reference/relay/{previous}-L.png", role="first_frame")
+        self.media(url=f"@reference/frames/{previous}-L.png", role="first_frame")
         return prior, video, frame
 
     def test_relay_requires_previous_video_and_review(self):
@@ -555,12 +555,61 @@ class PreflightTests(unittest.TestCase):
         self.write_generation(prior, 2, "video", [video])  # New output did not deliver a tail frame.
         self.assertEqual(self.codes(), {"media_generation_revision"})
 
-    def test_unbound_relay_and_self_dependency(self):
+    def test_unbound_relay_is_reported(self):
         self.refresh(relay="接 EP001-S001-001 尾帧（待回填）")
         self.assertIn("relay_unbound", self.codes())
-        self.write(f"reference/relay/{self.shot.stem}-L.png", b"frame")
-        self.media(url=f"@reference/relay/{self.shot.stem}-L.png")
-        self.assertIn("relay_cycle", self.codes())
+
+    def keyframe(self, name, status="已验收", source=True):
+        """One of this shot's keyframes under reference/frames/ with its same-named image Markdown."""
+        frame = self.write(f"reference/frames/{name}", b"keyframe " + name.encode())
+        self.write(f"reference/frames/{frame.stem}.md",
+                   ("- 资产来源：`assets/character.md` / [C01]\n\n" if source else "")
+                   + "## 验收\n\n- 状态：" + status + f"\n- 文件指纹：{sha256(frame)}\n")
+        return frame
+
+    def frames_request(self, *items):
+        """Replace the request media with (file name, role) pairs under reference/frames/."""
+        self.body["content"] = self.body["content"][:1]
+        for name, role in items:
+            self.media(url=f"@reference/frames/{name}", role=role)
+
+    def test_own_keyframes_under_frames_are_reviewed_images(self):
+        shot = self.shot.stem
+        first, last = self.keyframe(f"{shot}-F.png"), self.keyframe(f"{shot}-L.png")
+        self.frames_request((f"{shot}-F.png", "first_frame"), (f"{shot}-L.png", "last_frame"))
+        self.assertTrue(self.check()["ok"], self.check())  # the shot's own frames are not a relay dependency
+        self.assertNotIn("image_asset_review", {item["code"] for item in self.check()["issues"]})
+        self.keyframe(f"{shot}-F.png", status="待验收")
+        self.assertEqual(self.codes(), {"image_unreviewed"})
+        first = self.keyframe(f"{shot}-F.png")
+        first.write_bytes(b"replaced keyframe")
+        self.assertEqual(self.codes(), {"image_fingerprint"})
+        self.keyframe(f"{shot}-F.png")
+        last.write_bytes(b"replaced keyframe")
+        self.assertEqual(self.codes(), {"image_fingerprint"})
+        self.keyframe(f"{shot}-L.png")
+        first.with_suffix(".md").unlink()
+        self.assertEqual(self.codes(), {"markdown"})
+        self.keyframe(f"{shot}-F.png", source=False)  # a keyframe still names the asset entries it builds on
+        self.assertEqual(self.codes(), {"asset_sources"})
+        self.keyframe(f"{shot}-F.png")
+        self.edit("| 参考图 | 通过 |", "| 参考图 | 不适用 |")
+        self.assertIn("gate_required", self.codes())
+        self.refresh(relay=f"接 {shot} 尾帧")  # a declared relay still needs a previous shot's tail
+        self.assertIn("relay_unbound", self.codes())
+
+    def test_keyframe_binding_follows_the_real_file_extension(self):
+        shot = self.shot.stem
+        self.keyframe(f"{shot}-M.jpg")
+        self.frames_request((f"{shot}-M.jpg", "reference_image"))
+        self.assertTrue(self.check()["ok"], self.check())
+
+    def test_only_a_previous_shot_tail_is_a_relay_frame_under_frames(self):
+        for name in ("EP001-S001-001-F.png", "EP001-S001-001-M.png", f"{self.shot.stem}-K.png"):
+            with self.subTest(name=name):
+                self.write(f"reference/frames/{name}", b"frame")
+                self.frames_request((name, "reference_image"))
+                self.assertIn("relay_name", self.codes())
 
     def test_historical_ids_do_not_affect_current_sources(self):
         for heading in ("## 生成记录", "## Ark 生成记录"):  # the current section name and the one older projects carry

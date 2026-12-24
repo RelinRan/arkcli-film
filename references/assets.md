@@ -18,7 +18,7 @@
 
 ## 目录与参考图
 
-`reference/` 的子目录为 characters/、scenes/、weapons/、props/、animals/、relay/，与五类 Seedream 资产 md 对应；服装与机械不再单独设类或建目录，其参考图统一放在 props/。relay/ 只存放接力帧，没有对应 md；actions、effects、sound 只有文字描述，没有参考图子目录。已有项目若使用 `参考图/`、`reference-images/` 等目录名或旧的单数目录名，遵循项目规范，不擅自迁移。资产的参考图放在对应子目录，每张参考图配一份同基名的图片提示词 Markdown（如 `reference/characters/C01.md` 对应 `C01.png`，模板见 [templates/reference-image.md](templates/reference-image.md)）：`## 提示词` 下是当前 `[SEEDREAM]提示词`，`## 请求 JSON` 下以 `json` 代码块保存请求体，`## 生成记录` 下每次生成一行。每次参考图生成后，执行器把同一行记录抄回该资产条目在 `assets/*.md` 的“生成记录”表（见下文“资产条目”）。`assets/*.md` 里除资产描述外只有这张表；请求 JSON 只写在图片提示词 Markdown，不写进资产文件，也不再单独保存请求 .json 文件。
+`reference/` 的子目录为 characters/、scenes/、weapons/、props/、animals/、frames/，与五类 Seedream 资产 md 对应；服装与机械不再单独设类或建目录，其参考图统一放在 props/。frames/ 存放各镜关键帧（开始帧 F、中间帧 M、结尾帧 L，见 [storyboard.md](storyboard.md#关键帧生成规则)）和接力尾帧，没有对应的资产 md；actions、effects、sound 只有文字描述，没有参考图子目录。已有项目若使用 `参考图/`、`reference-images/` 等目录名或旧的单数目录名，遵循项目规范，不擅自迁移。资产的参考图放在对应子目录，每张参考图配一份同基名的图片提示词 Markdown（如 `reference/characters/C01.md` 对应 `C01.png`，模板见 [templates/reference-image.md](templates/reference-image.md)）：`## 提示词` 下是当前 `[SEEDREAM]提示词`，`## 请求 JSON` 下以 `json` 代码块保存请求体，`## 生成记录` 下每次生成一行。每次参考图生成后，执行器把同一行记录抄回该资产条目在 `assets/*.md` 的“生成记录”表（见下文“资产条目”）。`assets/*.md` 里除资产描述外只有这张表；请求 JSON 只写在图片提示词 Markdown，不写进资产文件，也不再单独保存请求 .json 文件。
 
 | 文件 | 专用模型 | 内容 | 参考图子目录 |
 |---|---|---|---|

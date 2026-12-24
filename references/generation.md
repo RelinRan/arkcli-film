@@ -56,7 +56,7 @@
 
 JSON 是目标接口的原生请求 body，只放官方文档和当前 model supported_params 支持的字段。唯一的例外是素材内容项的 `url` 可写 `@项目相对路径`（见下文“本地素材如何进入请求”），由执行器在提交时换成可访问地址。
 
-- **图片**：图片提示词 Markdown 与图片同基名，放在 `reference/` 对应分类目录（`reference/characters/C01.md` ↔ `C01.png`），请求 JSON 以 `json` 代码块保存在该 Markdown 的 `## 请求 JSON` 小节下；不再单独保存请求 .json 文件。
+- **图片**：图片提示词 Markdown 与图片同基名，放在 `reference/` 对应分类目录（`reference/characters/C01.md` ↔ `C01.png`）；分镜关键帧放在 `reference/frames/`（`EP001-S001-001-F.md` ↔ `EP001-S001-001-F.png`），请求 JSON 以 `json` 代码块保存在该 Markdown 的 `## 请求 JSON` 小节下；不再单独保存请求 .json 文件。
 - **视频**：分镜 Markdown 就是对应的记录文档，请求 JSON 同样写在它的 `## 请求 JSON` 小节下；视频文件保存在项目根目录的 `video/`。
 - 每份 Markdown 的提示词部分始终只保留一份当前文本，修改即原位更新。执行器只读取唯一的 `## 请求 JSON`（英文 `## Request JSON`）；该小节必须只有一个围栏 `json` 块。缺失、重复、语法错误或与 `--kind` 不符都停止，不从示例或历史记录回退。
 - **生成记录**：图片提示词 Markdown 与分镜 Markdown 都有 `## 生成记录` 小节，是一张横向列表，表头“时间 | 请求 | 响应 | 状态”，每执行一次生成多一行。每行完整保存该次的 Ark 请求、Ark 实际响应、状态与错误信息，JSON 在单元格内按 JSON 原样呈现；路由、CLI 参数、上传的本地素材清单、落盘路径、备份路径、request hash 和 task ID 随该行一并记录，其中 request hash、task ID、状态、错误、落盘路径及 `saved_file_sha256` 显示在“查看状态 JSON”里，其余在行内的机器数据里。不同生成轮次各占一行，不能合并；同一轮次也只占一行。多行 JSON 放不进 Markdown 管道表，生成器因此写成 HTML 表格，JSON 折叠显示。异步轮询只更新该次生成所在的行，不覆盖其他轮次的记录。
@@ -64,7 +64,7 @@ JSON 是目标接口的原生请求 body，只放官方文档和当前 model sup
 - 项目级操作日志另记在 `$项目文件夹/record/`，按时间写明做了什么、涉及哪些文件、结果与原因，与 Markdown 内的生成记录表互补，便于溯源和快速定位问题。
 - 请求与响应完整保存在记录表和同一 Markdown 内的机器可读记录中；不另存同基名 `.response.json` 或 `.execution.json`。生成日期、落盘路径和媒体验收结论另写在 `## 媒体验收` 小节，不伪装成 Ark 响应字段。
 
-成功后执行器立即转存结果（图片、视频的地址有时效）：图片按 `data[].url` 或 `data[].b64_json` 落到该图片 Markdown 的同目录，按实际编码选扩展名。组图按返回槽位编号，第 1 项使用基名，第 2 项用 `-02`，即使前面的项失败也不补位；视频下载到 `video/<分镜基名>.mp4`（请求 mov 时为 `.mov`）；请求了尾帧时要求 `last_frame_url`，先暂存视频和尾帧，解码并转为真实 PNG 后才安装这组文件。尾帧发布到 `reference/relay/<分镜基名>-L.png`；缺 Pillow 或尾帧解码失败时不把临时文件当作正式输出。覆盖已有文件前，执行器先把原文件复制到 `$项目文件夹/back/`。`--project-root` 指向项目根目录；它是本地输出路径，不是 API JSON 字段。其他项目按其 AGENTS.md 和用户指定路径执行。
+成功后执行器立即转存结果（图片、视频的地址有时效）：图片按 `data[].url` 或 `data[].b64_json` 落到该图片 Markdown 的同目录，按实际编码选扩展名。组图按返回槽位编号，第 1 项使用基名，第 2 项用 `-02`，即使前面的项失败也不补位；视频下载到 `video/<分镜基名>.mp4`（请求 mov 时为 `.mov`）；请求了尾帧时要求 `last_frame_url`，先暂存视频和尾帧，解码并转为真实 PNG 后才安装这组文件。尾帧发布到 `reference/frames/<分镜基名>-L.png`；缺 Pillow 或尾帧解码失败时不把临时文件当作正式输出。覆盖已有文件前，执行器先把原文件复制到 `$项目文件夹/back/`。`--project-root` 指向项目根目录；它是本地输出路径，不是 API JSON 字段。其他项目按其 AGENTS.md 和用户指定路径执行。
 
 Seedance 音频/视频/图片数量、格式、单段时长、总时长、文件大小、请求体大小、任务 ID 和产物 URL 有效期会随模型、版本、任务模式和 API schema 改变。每次生成前按当前实际 model ID/endpoint 查询 Ark 官方模型文档与 `supported_params`，并核对本机 CLI schema；将核验日期、来源和实际限制写入当次预检。离线快照不能作为当前调用的唯一依据。2026-12-23 核验的生成时长示例及编辑例外见 [storyboard.md](storyboard.md)；其他素材限制和后续模型变更仍须逐次核对。
 

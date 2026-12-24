@@ -821,7 +821,7 @@ def sync_asset_records(ledger, markdown, project):
     declared = [(match[1].strip(), match[2].strip()) for match in ASSET_SOURCE.finditer(current)]
     target = asset_entry_target(Path(markdown).stem, declared)
     if target is None:
-        return None  # relay frames, key frames and other images that are not an asset have no entry to update
+        return None  # key frames and other images that are not an asset have no entry to update
     source, key = target
     root = Path(next((item["project_root"] for item in reversed(current_records) if item.get("project_root")), project)).resolve()
     path = Path(source)
@@ -1180,7 +1180,7 @@ def download_video_result(entry, task_data, project, request_path, kind):
         try:
             from PIL import Image
         except ImportError as exc:
-            raise RuntimeError("Pillow is required to recover the requested relay PNG; install it and resume this task") from exc
+            raise RuntimeError("Pillow is required to recover the requested last-frame PNG; install it and resume this task") from exc
     alternate = entry.get("recovery_dir")
     video_dir = Path(alternate or entry.get("output_dir") or project / "video")
     dest = video_dir / (request_path.stem + "." + video_extension(entry, task_data))
@@ -1189,12 +1189,12 @@ def download_video_result(entry, task_data, project, request_path, kind):
         if not reference_root.exists() and (project / legacy).exists():
             reference_root = project / legacy
             break
-    relay = Path(alternate) if alternate else reference_root / "relay"
-    png = relay / (request_path.stem + "-L.png")
+    frames_dir = Path(alternate) if alternate else reference_root / "frames"
+    png = frames_dir / (request_path.stem + "-L.png")
     token = uuid.uuid4().hex
     movie = video_dir / (".ark-film-" + token + dest.suffix)
-    source_tail = relay / (".ark-film-" + token + ".jpg")
-    converted = relay / (".ark-film-" + token + ".png")
+    source_tail = frames_dir / (".ark-film-" + token + ".jpg")
+    converted = frames_dir / (".ark-film-" + token + ".png")
     try:
         download(video_url, movie)
         staged = [(movie, dest)]

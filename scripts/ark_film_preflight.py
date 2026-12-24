@@ -20,6 +20,7 @@ PROMPT_HEADINGS = ("视频提示词", "对应的全部提示词内容")  # curre
 MEDIA_WORDS = {"image_url": "图片", "video_url": "视频", "audio_url": "音频"}
 MEDIA_ROLES = ("first_frame", "last_frame", "reference_image", "reference_video", "reference_audio")
 NOT_APPLICABLE = {"不适用", "无"}
+KEYFRAME_SUFFIXES = ("-F", "-M", "-L")  # start, middle and end keyframes of one shot
 SHOT_DURATION = re.compile(r"^-[ \t]*时长[：:][ \t]*([^\n]+)", re.M)
 PROMPT_INTERVAL = re.compile(r"^[ \t]*(\d+)(?:\s*[sS秒])?[ \t]*[-–—~～至][ \t]*(\d+)\s*[sS秒][ \t]*[：:]", re.M)
 # Exact model rules only. The Ark Create Video Generation Task API snapshot documents
@@ -128,6 +129,12 @@ def binding_rows(text, title):
 def local_path(value, root):
     value = value.strip().strip("`")
     return (root / value.lstrip("@")).resolve()
+
+
+def own_keyframe(shot, value):
+    """True for a shot's own keyframe under reference/frames/: <shot>-F, <shot>-M or <shot>-L."""
+    return (value.parent.name == "frames" and value.stem.startswith(shot.stem)
+            and value.stem[len(shot.stem):] in KEYFRAME_SUFFIXES)
 
 
 class Checker:
@@ -315,7 +322,7 @@ class Checker:
             else:
                 self.add("tone_format_review", path, "Non-MP3 audio requires manual format/duration review", "warning")
 
-    def check_reference(self, path, value):
+    def check_reference(self, path, value, keyframe=False):
         # Sidecar status is a human review assertion, not a computer-vision assessment.
         sidecar = value.with_suffix(".md")
         text = self.read(sidecar)
@@ -328,6 +335,8 @@ class Checker:
         self.check_fingerprint(path, value, recorded, "image_fingerprint")
         self.check_generated_file(path, value, recorded, self.current_generated_files(sidecar, text, "image"))
         self.check_sources(sidecar, text)
+        if keyframe:
+            return  # a keyframe belongs to its shot; no asset ID is inferred from its file name
         matching = [key for key in self.assets if value.stem == key or value.stem.startswith(key + "-")]
         if matching:
             key = max(matching, key=len)
@@ -338,13 +347,12 @@ class Checker:
             self.add("image_asset_review", path, f"Cannot infer an asset ID from {value.name}. Verify its source manually", "warning")
 
     def check_relay(self, path, value):
+        # Only a previous shot's tail is a relay input. The shot's own keyframes never reach this check.
         if value.suffix.lower() != ".png" or not value.stem.endswith("-L"):
-            self.add("relay_name", path, "Relay frame must be a PNG named <previous-shot>-L.png")
+            self.add("relay_name", path, "A relay frame is the previous shot's tail <previous-shot>-L.png (a real PNG); "
+                                         "a shot's own keyframes under reference/frames/ are <shot>-F, <shot>-M and <shot>-L")
             return
         previous = value.stem[:-2]
-        if previous == path.stem:
-            self.add("relay_cycle", path, "A shot cannot depend on its own last frame")
-            return
         candidates = list(path.parent.rglob(previous + ".md"))
         if len(candidates) != 1:
             self.add("relay_source", path, f"Cannot identify previous shot {previous}")
@@ -594,12 +602,14 @@ class Checker:
                     if len(rows) == 1:
                         audio_bindings.append((rows[0][0], media_counts[item_type]))
                 elif item_type == "image_url":
-                    if value.parent.name == "relay":
+                    # Under reference/frames/, the shot's own keyframes are reviewed images; anything else is a relay tail.
+                    keyframe = own_keyframe(path, value)
+                    if value.parent.name == "frames" and not keyframe:
                         local_relays.append(value)
                         self.check_relay(path, value)
                     else:
                         local_images.append(value)
-                        self.check_reference(path, value)
+                        self.check_reference(path, value, keyframe=keyframe)
             for word, item_type in (("图片", "image_url"), ("视频", "video_url"), ("音频", "audio_url")):
                 for number in re.findall(word + r"\s*(\d+)", prompt):
                     if not 1 <= int(number) <= media_counts[item_type]:

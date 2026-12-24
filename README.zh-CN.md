@@ -178,13 +178,13 @@ project/
 ├── settings/              用户的平台凭证与配置（JSON）；models.json 为用户选定的模型
 ├── storyboard/            逐镜分镜 Markdown
 ├── assets/                八类资产描述 md（角色、场景、武器、道具（含服装、机械）、动物、动作、特效、声音）
-├── reference/             参考图与接力帧
+├── reference/             参考图与帧文件
 │   ├── characters/        角色参考图
 │   ├── scenes/            场景参考图
 │   ├── weapons/           武器参考图
 │   ├── props/             道具参考图（含服装、机械）
 │   ├── animals/           动物参考图
-│   └── relay/             接力帧
+│   └── frames/            各镜关键帧（F/M/L）与接力尾帧
 ├── video/                 生成的镜头视频
 ├── publish/               发布产物：info.md 与抖音/红果封面
 │   ├── info.md
@@ -253,25 +253,26 @@ project/
 - **文件编码**：项目 Markdown（尤其 `assets/*.md`）统一使用 UTF-8 无 BOM；写入后严格按 UTF-8 回读并核对中文。发现字面问号或乱码时先找权威原稿/备份，不能靠重新编码恢复已被 `?` 替换的文字。详见 [references/assets.md](references/assets.md)。
 - 文件写入可先把完整 Markdown 保存为 UTF-8 源文件，再运行 `python scripts/write_utf8_markdown.py 源文件.md assets/character.md`；该工具会拦截无效编码、BOM、替换字符和疑似问号乱码。
 - **与剧本同步**：条目的出场场次与剧本场景标题的编号对应。剧本新增了人物、道具或场次，或者资产的外观、状态发生变化时，同一次改动内同步另一处；交付前做双向核对。
-- **参考图**：`reference/` 的子目录与同名资产 md 对应，参考图放在对应子目录，每张图配一份同基名的图片提示词 Markdown（例如 `reference/characters/C01.md` ↔ `C01.png`；按实际编码和扩展名绑定），请求 JSON 以 `json` 代码块保存在该 Markdown 的 `## 请求 JSON` 小节；`assets/*.md` 放资产描述，执行器生成后会把每张图的“生成记录”表抄回对应条目，不放请求 JSON；`relay/` 只存放接力帧。
+- **参考图**：`reference/` 的子目录与同名资产 md 对应，参考图放在对应子目录，每张图配一份同基名的图片提示词 Markdown（例如 `reference/characters/C01.md` ↔ `C01.png`；按实际编码和扩展名绑定），请求 JSON 以 `json` 代码块保存在该 Markdown 的 `## 请求 JSON` 小节；`assets/*.md` 放资产描述，执行器生成后会把每张图的“生成记录”表抄回对应条目，不放请求 JSON；`frames/` 存放各镜关键帧（开始帧、中间帧、结尾帧，见 [关键帧生成规则](references/storyboard.md#关键帧生成规则)）和接力尾帧，没有对应的资产条目。
 - **角色音色**：有参考音色需求时，使用用户所选的 Ark TTS 模型或用户手工提供的方舟样音。没有可选语音模型时检查 Seed-Audio 1.5 备选。样音制作与参考图、分镜并行；台账记实际来源、样音路径、`voice_spec`、文件摘要及用户试听确认。
 - **音乐**：Seedance 生成的视频不加入主题音乐和 BGM。配乐不写入提示词和请求 JSON，只可作为后期建议记录在 `sound.md` 的单独小节中。
 
 详见 [references/assets.md](references/assets.md)。
 
-分镜保存在 `storyboard/`，每个拆分镜采用 `EP001-S001-001.md` 命名（骨架见 [分镜模板](references/templates/storyboard-shot.md)）；图片提示词 Markdown 与图片同名，放在 `reference/` 对应子目录（骨架见 [图片提示词模板](references/templates/reference-image.md)）。请求 JSON 以 `json` 代码块保存在这些 Markdown 的 `## 请求 JSON` 小节，执行器直接以该 Markdown 为输入，不另存请求 .json。每份图片/视频 Markdown 的提示词始终保留一份当前版本，用户修改时原位更新；每个 Markdown 的 `## 生成记录` 是一张横向表，表头“时间 | 请求 | 响应 | 状态”，每执行一次生成多一行（执行器写入）：时间、完整的 Ark 请求与响应 JSON、状态与 request hash、task ID；同一异步任务轮询只更新所在行。多行 JSON 放不进 Markdown 管道表，执行器写成 HTML 表格，JSON 在单元格内原样呈现并折叠显示。Ark 请求/响应/状态不另存同基名 `.response.json` 或 `.execution.json`。视频任务恢复用 `--record-md <分镜.md> --resume-task <task-id> --confirm`；已记录响应的生图文件恢复用 `--resume-record <record-id> --confirm`。相同 request hash 已完成时会拒绝重复提交；确需再次生成时显式加 `--regenerate`。具体字段以当前模型 schema 为准。视频文件按分镜编号保存在 `video/`，返回的尾帧转存为 `reference/relay/EP001-S001-001-L.png`；用户单独提供的首尾/关键帧采用 `EP001-S001-F/L/K.png`，拆镜时在场次后加入镜号。
+分镜保存在 `storyboard/`，每个拆分镜采用 `EP001-S001-001.md` 命名（骨架见 [分镜模板](references/templates/storyboard-shot.md)）；图片提示词 Markdown 与图片同名，放在 `reference/` 对应子目录（骨架见 [图片提示词模板](references/templates/reference-image.md)）。请求 JSON 以 `json` 代码块保存在这些 Markdown 的 `## 请求 JSON` 小节，执行器直接以该 Markdown 为输入，不另存请求 .json。每份图片/视频 Markdown 的提示词始终保留一份当前版本，用户修改时原位更新；每个 Markdown 的 `## 生成记录` 是一张横向表，表头“时间 | 请求 | 响应 | 状态”，每执行一次生成多一行（执行器写入）：时间、完整的 Ark 请求与响应 JSON、状态与 request hash、task ID；同一异步任务轮询只更新所在行。多行 JSON 放不进 Markdown 管道表，执行器写成 HTML 表格，JSON 在单元格内原样呈现并折叠显示。Ark 请求/响应/状态不另存同基名 `.response.json` 或 `.execution.json`。视频任务恢复用 `--record-md <分镜.md> --resume-task <task-id> --confirm`；已记录响应的生图文件恢复用 `--resume-record <record-id> --confirm`。相同 request hash 已完成时会拒绝重复提交；确需再次生成时显式加 `--regenerate`。具体字段以当前模型 schema 为准。视频文件按分镜编号保存在 `video/`，返回的尾帧转存为 `reference/frames/EP001-S001-001-L.png`；分镜关键帧按 [关键帧生成规则](references/storyboard.md#关键帧生成规则) 保存在同一目录，命名为 `EP001-S001-001-F.png`（开始帧）、`EP001-S001-001-M.png`（中间帧）、`EP001-S001-001-L.png`（结尾帧），各配一份同基名的图片提示词 Markdown。
 ### 导演与分镜
 
 分镜 Markdown 中凡涉及 `assets/*.md`，镜头设计和提示词均须承接对应资产的规格、属性、适用状态与专用描述，并按图片/视频用途遵循 Ark CLI Seedream/Seedance 规则。每镜在资产分镜描述表中记录资产来源及本镜具体描述，不能只写名称、ID 或链接；缺项先补资产，再同步分镜。详见 [分镜中的资产描述](references/storyboard.md#分镜中的资产描述)。
 
-按剧本节拍拆镜；未选视频模型可先写叙事草稿，定稿请求时再核验模式和时长。仅按需引用约定路径的参考图、样音或上一镜尾帧；未选图片/语音模型或尚未出图、出样音不妨碍起草。
+按剧本节拍拆镜；未选视频模型可先写叙事草稿，定稿请求时再核验模式和时长。仅按需引用约定路径的参考图、本镜关键帧、样音或上一镜尾帧；未选图片/语音模型或尚未出图、出样音不妨碍起草。
 
 - **镜头设计**：每镜写明集、场、镜号和时长，景别、机位高度与角度、开场构图，以及观众需要先看到的信息。固定画面表达更清楚时，不加运镜。
+- **关键帧**：每镜的开始帧、中间帧、结尾帧依次用 Seedream 生成：开始帧参考角色参考图（锁定人脸和发型）和场景参考图（锁定布局及人物姿势）；中间帧参考新生成的开始帧；结尾帧直接参考新生成的中间帧，保持关联逻辑锁定。三帧保持 1.5K 档位，保存为 `reference/frames/<镜号>-F.png`、`-M.png`、`-L.png`，验收后开始帧在视频请求里作 `first_frame`，首尾帧任务再以结尾帧作 `last_frame`；`reference/relay/` 不再使用。详见 [关键帧生成规则](references/storyboard.md#关键帧生成规则)。
 - **绑定表与视频提示词**：每镜依次写镜头设计表、资产分镜描述、资产绑定表（请求里的每个素材项一行：素材编号、资产ID、文件路径、role、提供什么/参考什么）和音色绑定表（每个音频素材项一行；草稿用角色资产的暂定声音描述，定稿对齐已确认台账的 `voice_spec`），再融合成 `## 视频提示词`。以所选 Seedance 版本和任务的官方指南为准；“素材指代 → 一句话概述 → 具体情节描述 → 结尾”是 2.5 示例；表格、提示词与请求 JSON 任一改动后同步其余。
 - **空间调度**：先确定每个人物的画面位置、朝向、视线、移动路线和道具归属，再安排镜头。相邻镜头保持动作轴线和画面方向一致；越轴或方向变化需要有画面内的依据，或用中性镜头重新交代空间。
 - **运镜**：每个运动镜头写清起点构图、触发动作、路径与方向、终点构图和停止方式。每镜以一个主要运动为主，不在一个短镜头里叠加推拉、摇移、环绕和升降。
 - **时间与转场**：按实际表演和运镜路径逐段计时，必须先后发生的动作按顺序分配时间。每个剪辑点写明切换依据，来自同一声源的声音在切换前后保持连续。
-- **镜间衔接**：分别记入接和出接。有入接才要求上一镜的视频和尾帧均经过实际验收；仅有出接需求或用户明确要求才请求返回尾帧。严格匹配走严格帧模式；需要参考音频且模式支持时，可用普通参考图接力，接受较弱的一致性。
+- **镜间衔接**：分别记入入接和出接。有入接才要求上一镜的视频和尾帧均经过实际验收；仅有出接需求或用户明确要求才请求返回尾帧。严格匹配走严格帧模式；需要参考音频且模式支持时，可用普通参考图接力，接受较弱的一致性。
 
 分镜修改后重新核对时长。详见 [references/storyboard.md](references/storyboard.md) 和 [references/camera-direction.md](references/camera-direction.md)。
 
@@ -310,7 +311,7 @@ project/
 
 ### 生图与图片审查
 
-由资产 md 生成的参考图按类别存放在 `reference/` 下的 `characters/`、`scenes/`、`weapons/`、`props/`、`animals/`，与 `assets/` 下的五类 Seedream 资产 md 对应（服装与机械的参考图放 `props/`）；接力帧放在 `reference/relay/`。每张参考图配一份同基名的图片提示词 Markdown，请求 JSON 与生成记录都写在该 Markdown 中；每次生成的记录同时抄回该资产条目在 `assets/*.md` 的“生成记录”表。
+由资产 md 生成的参考图按类别存放在 `reference/` 下的 `characters/`、`scenes/`、`weapons/`、`props/`、`animals/`，与 `assets/` 下的五类 Seedream 资产 md 对应（服装与机械的参考图放 `props/`）；分镜关键帧（开始帧 F、中间帧 M、结尾帧 L）和接力尾帧放在 `reference/frames/`。每张参考图配一份同基名的图片提示词 Markdown，请求 JSON 与生成记录都写在该 Markdown 中；每次生成的记录同时抄回该资产条目在 `assets/*.md` 的“生成记录”表。关键帧也各配同基名的图片提示词 Markdown，但不对应资产条目，记录不抄回。
 
 - 辅助脚本可离线预览请求，也可在获得本次明确确认后提交 Ark。失败时不自动重试，以免重复计费。
 - 实际打开图像核对编码、宽高、内容和缺陷。通用资产图对照剧本和资产条目，无需等分镜；按镜静帧另查该镜。通过后在 `## 验收` 中写 `- 文件指纹：<64 位十六进制 SHA-256>`，从对应 `saved_file_sha256` 复制或验收手工/旧文件后离线计算。
@@ -324,7 +325,7 @@ project/
 
 视频请求 JSON 写在各镜分镜 Markdown 的 `## 请求 JSON` 小节，生成的视频保存在 `video/`。
 
-- 视频沿用已验收的参考图和已确认的角色样音。接力时按任务类型处理尾帧：含参考音频的全模态参考模式把尾帧作为普通参考图；严格首帧匹配则使用 `first_frame` 且不加入参考音频。请求 `return_last_frame=true` 时，执行器把返回的尾帧转存为 `reference/relay/<镜号>-L.png`（真实 PNG）。
+- 视频沿用已验收的参考图和已确认的角色样音。接力时按任务类型处理尾帧：含参考音频的全模态参考模式把尾帧作为普通参考图；严格首帧匹配则使用 `first_frame` 且不加入参考音频。请求 `return_last_frame=true` 时，执行器把返回的尾帧转存为 `reference/frames/<镜号>-L.png`（真实 PNG）。
 - 按镜头声音和接力需要选择 `generate_audio`、`return_last_frame` 等字段；只有当前 schema 支持且确有需要时才设置，不强制所有镜头开启。
 - 提交后用记录的任务 ID 查询状态，直到任务结束。超时或状态未知时先查询，不重复提交；失败不自动重试，以免重复计费。
 - 实际播放视频并核对分镜、对白方案、时间轴及连续性，在 `## 媒体验收` 中记录 `- 文件指纹：<64 位十六进制 SHA-256>`。只有请求或需要出接尾帧才要求尾帧 PNG 实际验收及 `- 尾帧指纹：<64 位十六进制 SHA-256>`；缺少应有的尾帧或解码/匹配失败时不通过。

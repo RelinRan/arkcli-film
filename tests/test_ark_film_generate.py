@@ -701,7 +701,7 @@ class MarkdownLedgerTests(unittest.TestCase):
             written.clear()
             with mock.patch.object(film, "download", side_effect=fake_download):
                 film.download_video_result(entry, task_data, Path(self.temp.name), request_path, "video")
-            self.assertEqual(Path(written[task_data["last_frame_url"]]).parent, Path(self.temp.name) / expected / "relay")
+            self.assertEqual(Path(written[task_data["last_frame_url"]]).parent, Path(self.temp.name) / expected / "frames")
             self.assertEqual(Path(written[task_data["video_url"]]).parent, Path(self.temp.name) / "video")
             self.assertTrue((Path(self.temp.name) / "video" / "shot.mp4").is_file())
 
@@ -1215,7 +1215,7 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         self.assertIn("was selected on profile 'film-team', not 'film-other'", errors)
         self.assertEqual(self.records(other), [])
 
-    def test_storyboard_video_lands_in_project_video_and_relay(self):
+    def test_storyboard_video_lands_in_project_video_and_frames(self):
         body = {"model": "m", "content": [{"type": "text", "text": "镜头"}], "watermark": False, "return_last_frame": True}
         shot = self.shot(body)
         code, _, _ = self.run_main([str(shot), "--kind", "video", "--confirm"], [
@@ -1226,7 +1226,7 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         self.assertEqual(self.calls[0][:3], ["api", CREATE, "--params"])
         self.assertEqual(self.calls[1][:2], ["api", film.QUERY])
         self.assertTrue((self.project / "video" / "EP001-S001-001.mp4").is_file())
-        self.assertTrue((self.project / "reference" / "relay" / "EP001-S001-001-L.png").is_file())
+        self.assertTrue((self.project / "reference" / "frames" / "EP001-S001-001-L.png").is_file())
         self.assertFalse((self.project / "storyboard" / "video").exists())
         [record] = self.records(shot)
         self.assertEqual(record["status"], "completed")
@@ -1234,7 +1234,7 @@ class GenerationFlowTests(PathAssertions, unittest.TestCase):
         self.assertEqual(record["route"], "api")
         self.assertSamePaths(record["project_root"], self.project)
         self.assertSamePaths(record["saved_files"], [self.project / "video" / "EP001-S001-001.mp4",
-                                                     self.project / "reference" / "relay" / "EP001-S001-001-L.png"])
+                                                     self.project / "reference" / "frames" / "EP001-S001-001-L.png"])
 
     def test_video_polling_and_resume_keep_the_submission_profile(self):
         shot = self.shot({"model": "m", "content": [{"type": "text", "text": "镜头"}], "watermark": False})
