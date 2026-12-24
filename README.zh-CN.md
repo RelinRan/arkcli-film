@@ -386,6 +386,7 @@ Seedance 视频只有保存到 `$项目文件夹/video/` 并通过实际媒体�
 | [图片生成 API](https://docs.volcengine.com/docs/ark/image-generation-api?lang=zh) | 图片生成请求字段与 API 约束；离线快照：`references/official/image-generation-api.md`。 |
 | [Seedance 2.5 文档](https://docs.volcengine.com/docs/ark/seedance-2-5?lang=zh) | Seedance 2.5 视频生成能力、素材、任务及 Draft 模式说明（Draft 不支持 2.5 Flash）；离线快照：`references/official/seedance-2-5.md`。 |
 | [Seedance 2.5 提示词指南](https://docs.volcengine.com/docs/ark/seedance-2-5-prompt-guide?lang=zh) | Seedance 视频提示词结构和创作建议；离线快照：`references/official/seedance-2-5-prompt-guide.md`。 |
+| [Seedance 2.6/2.5 系列教程](https://ark.volcengine.com/region:cn-beijing/docs/seedance-2-5-and-2-6) | Seedance 2.6/2.5 任务类型规则——时长（4–30 秒）、编辑/延长/首尾帧契约、样片（Draft）模式支持；离线快照：`references/official/seedance-2-5-and-2-6.md`（2026-12-24）。 |
 | [视频生成任务 API](https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh) | 创建视频生成任务的 API 参数与请求结构；离线快照：`references/official/create-video-generation-task-api.md`。 |
 | [角色音色台账模板](references/templates/tones.md) | 复制到每个项目的 `tones/tones.md`，登记角色、固定 `speaker_id`、`voice_spec`、样音路径和可选备注。 |
 | [查询视频生成任务 API](https://docs.volcengine.com/docs/ark/get-video-generation-task-api?lang=zh) | 查询异步视频任务状态与结果；离线快照：`references/official/get-video-generation-task-api.md`。 |
@@ -400,4 +401,4 @@ Seedance 视频只有保存到 `$项目文件夹/video/` 并通过实际媒体�
 | [抖音短剧小程序运营规范](https://partner.open-douyin.com/docs/resource/zh-CN/mini-app/operation/industry-norm/1/short-drama-app-operation) | 适用于抖音短剧小程序的运营规范；离线副本：`references/official/policies/douyin-miniapp-short-drama.html`。 |
 | [zenstory-ai/drama-skills（GitHub）](https://github.com/zenstory-ai/drama-skills) | 编剧、拆解、审读与分镜方法的参考项目；本 skill 对方法作了改写。许可记录和缓存文件清单见 `references/official/drama-skills-sources.md`、`references/official/drama-skills-LICENSE.txt`。 |
 
-Ark 与政策离线资料检索日期为 **2026-12-16**（语音模型相关文档为 2026-12-19）；使用前请核对官方现行版本。第三方资料仍受其各自许可与版权条款约束；本仓库 MIT License 仅适用于仓库中适用该许可的内容。
+Ark 与政策离线资料检索日期为 **2026-12-16**（语音模型相关文档为 2026-12-19，Seedance 2.6/2.5 系列教程为 2026-12-24）；使用前请核对官方现行版本。第三方资料仍受其各自许可与版权条款约束；本仓库 MIT License 仅适用于仓库中适用该许可的内容。

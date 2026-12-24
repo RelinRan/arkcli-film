@@ -418,6 +418,15 @@ class PreflightTests(unittest.TestCase):
         self.write("reference/characters/C01.md", "- 来源：`assets/props.md` / [P001]\n\n## 验收\n\n- 状态：已验收\n")
         self.assertIn("image_asset_mismatch", self.codes())
 
+    def test_unreferenced_reference_image_is_still_checked(self):
+        image = self.write("reference/characters/C01.png", b"test-image")
+        self.write("reference/characters/C01.md",
+                   "- 来源：`assets/character.md` / [C01]\n\n## 验收\n\n- 状态：已验收\n- 文件指纹：" + sha256(image) + "\n")
+        # No shot references C01; the project-wide scan still verifies its review and fingerprint.
+        self.assertTrue(self.check()["ok"], self.check())
+        image.write_bytes(b"stale image")
+        self.assertEqual(self.codes(), {"image_fingerprint"})
+
     def test_confirmed_sample_and_exact_voice_spec(self):
         self.audio()
         self.assertTrue(self.check()["ok"], self.check())
@@ -603,6 +612,23 @@ class PreflightTests(unittest.TestCase):
         self.keyframe(f"{shot}-M.jpg")
         self.frames_request((f"{shot}-M.jpg", "reference_image"))
         self.assertTrue(self.check()["ok"], self.check())
+
+    def test_returned_tail_must_not_overwrite_the_shots_own_end_keyframe(self):
+        shot = self.shot.stem
+        self.keyframe(f"{shot}-F.png")
+        self.keyframe(f"{shot}-L.png")
+        self.frames_request((f"{shot}-F.png", "first_frame"), (f"{shot}-L.png", "last_frame"))
+        self.body.update(return_last_frame=True)
+        self.refresh(header="- 输出接力：供 EP001-S001-003 使用本镜尾帧\n")
+        self.assertIn("tail_frame_overwrite", self.codes())
+        self.body.update(return_last_frame=False)
+        self.refresh(header="- 输出接力：不适用\n")
+        self.assertNotIn("tail_frame_overwrite", self.codes())
+        # A non-L own keyframe does not collide with the returned tail.
+        self.body.update(return_last_frame=True)
+        self.frames_request((f"{shot}-F.png", "first_frame"))
+        self.refresh(header="- 输出接力：供 EP001-S001-003 使用本镜尾帧\n")
+        self.assertNotIn("tail_frame_overwrite", self.codes())
 
     def test_only_a_previous_shot_tail_is_a_relay_frame_under_frames(self):
         for name in ("EP001-S001-001-F.png", "EP001-S001-001-M.png", f"{self.shot.stem}-K.png"):

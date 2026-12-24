@@ -21,10 +21,12 @@ MEDIA_WORDS = {"image_url": "图片", "video_url": "视频", "audio_url": "音�
 MEDIA_ROLES = ("first_frame", "last_frame", "reference_image", "reference_video", "reference_audio")
 NOT_APPLICABLE = {"不适用", "无"}
 KEYFRAME_SUFFIXES = ("-F", "-M", "-L")  # start, middle and end keyframes of one shot
+REFERENCE_CATEGORIES = ("characters", "scenes", "weapons", "props", "animals")  # Seedream asset image dirs under reference/
 SHOT_DURATION = re.compile(r"^-[ \t]*时长[：:][ \t]*([^\n]+)", re.M)
 PROMPT_INTERVAL = re.compile(r"^[ \t]*(\d+)(?:\s*[sS秒])?[ \t]*[-–—~～至][ \t]*(\d+)\s*[sS秒][ \t]*[：:]", re.M)
-# Exact model rules only. The Ark Create Video Generation Task API snapshot documents
-# 2.5 and 2.0; 2.6 duration and explicit edit rules are carried separately.
+# Exact model rules only. Durations and task-type contracts (edit/extend/first-last-frame)
+# follow references/official/seedance-2-5-and-2-6.md (retrieved 2026-12-24): 2.5 and 2.6
+# durations are 4-30 whole seconds, and edit requires duration -1 / ratio adaptive.
 SEEDANCE_25 = {"doubao-seedance-2-5-260628", "doubao-seedance-2-5-flash-261115"}
 SEEDANCE_26 = {"doubao-seedance-2-6-261215", "doubao-seedance-2-6-flash-261215"}
 SEEDANCE_20 = {"doubao-seedance-2-0-260128", "doubao-seedance-2-0-fast-260128", "doubao-seedance-2-0-mini-260615"}
@@ -148,6 +150,7 @@ class Checker:
         self.asset_files = {}
         self.tones = None
         self.checked_tones = set()
+        self.checked_reference_images = set()
 
     def add(self, code, path, message, level="error"):
         try:
@@ -182,6 +185,25 @@ class Checker:
                     self.assets[key] = path.resolve()
                 ids.add(key)
             self.asset_files[path.resolve()] = ids
+
+    def reference_image_paths(self):
+        # Every Seedream reference image with a same-named Markdown sidecar, whether or not any shot references it.
+        for category in REFERENCE_CATEGORIES:
+            directory = self.root / "reference" / category
+            if not directory.is_dir():
+                continue
+            for value in sorted(directory.iterdir()):
+                if value.suffix.lower() not in (".png", ".jpg", ".jpeg", ".webp", ".bmp", ".gif"):
+                    continue
+                if not value.with_suffix(".md").is_file():
+                    continue
+                yield value.resolve()
+
+    def check_reference_images(self):
+        # Project-wide scan so a reference image whose reviewed fingerprint went stale is still caught
+        # even when no shot currently references it.
+        for value in self.reference_image_paths():
+            self.check_reference(value, value)
 
     def check_sources(self, path, text):
         sources = list(SOURCE.finditer(prose(text)))
@@ -324,6 +346,11 @@ class Checker:
 
     def check_reference(self, path, value, keyframe=False):
         # Sidecar status is a human review assertion, not a computer-vision assessment.
+        if not keyframe:
+            resolved = value.resolve()
+            if resolved in self.checked_reference_images:
+                return  # already checked in the project-wide scan; do not duplicate issues
+            self.checked_reference_images.add(resolved)
         sidecar = value.with_suffix(".md")
         text = self.read(sidecar)
         if text is None:
@@ -610,6 +637,10 @@ class Checker:
                     else:
                         local_images.append(value)
                         self.check_reference(path, value, keyframe=keyframe)
+                        if keyframe and value.stem.endswith("-L") and body.get("return_last_frame") is True:
+                            self.add("tail_frame_overwrite", path,
+                                     f"return_last_frame=true would overwrite this shot's own end keyframe {value.name}, "
+                                     f"which it also uses as input; drop the {value.name} reference or set return_last_frame=false")
             for word, item_type in (("图片", "image_url"), ("视频", "video_url"), ("音频", "audio_url")):
                 for number in re.findall(word + r"\s*(\d+)", prompt):
                     if not 1 <= int(number) <= media_counts[item_type]:
@@ -660,6 +691,7 @@ class Checker:
 
     def run(self, shots, expected_request=None):
         self.index_assets()
+        self.check_reference_images()
         shots = list(shots)
         if not shots:
             self.add("storyboard_missing", self.root, "No storyboard Markdown selected")

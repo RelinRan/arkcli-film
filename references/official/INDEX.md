@@ -1,9 +1,10 @@
 # Offline reference index
-Retrieved 2026-12-16 unless a file carries its own `retrieved` date in sources.json (the voice-model documents were added 2026-12-19). Source URLs and file status are in sources.json.
+Retrieved 2026-12-16 unless a file carries its own `retrieved` date in sources.json (the voice-model documents were added 2026-12-19; the Seedance 2.6/2.5 series tutorial was added 2026-12-24). Source URLs and file status are in sources.json.
 - Ark install/auth/agent generation: ark-cli.md
 - +gen flags: chat-and-generation.md
 - Seedream model/tutorial and API: seedream-5-5.md, image-generation-api.md; Jimeng prompt manual HTML
 - Seedance model and prompts: seedance-2-5.md, seedance-2-5-prompt-guide.md
+- Seedance 2.6/2.5 series tutorial and task-type rules (duration, edit/extend/first-last-frame): seedance-2-5-and-2-6.md
 - Video create/status API: create-video-generation-task-api.md, get-video-generation-task-api.md
 - Seedance prompt optimization skill: ark-document-skills.md
 - Agent Plan speech synthesis (TTS): agent-plan-personal-voice-model.md (个人版), agent-plan-enterprise-voice-model.md (企业版); model doubao-seed-tts-2.0, HTTP endpoint /api/v3/plan/tts/unidirectional

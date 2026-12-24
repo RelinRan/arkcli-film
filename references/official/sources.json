@@ -28,6 +28,10 @@
       "https://docs.volcengine.com/docs/ark/seedance-2-5-prompt-guide?lang=zh"
     ],
     [
+      "seedance-2-5-and-2-6.md",
+      "https://ark.volcengine.com/region:cn-beijing/docs/seedance-2-5-and-2-6"
+    ],
+    [
       "create-video-generation-task-api.md",
       "https://docs.volcengine.com/docs/ark/create-video-generation-task-api?lang=zh"
     ],
@@ -144,6 +148,13 @@
       "url": "https://docs.volcengine.com/docs/ark/seedance-2-5-prompt-guide?lang=zh",
       "status": "cached",
       "bytes": 101097
+    },
+    {
+      "path": "seedance-2-5-and-2-6.md",
+      "url": "https://ark.volcengine.com/region:cn-beijing/docs/seedance-2-5-and-2-6",
+      "status": "cached",
+      "retrieved": "2026-12-24",
+      "bytes": 169069
     },
     {
       "path": "create-video-generation-task-api.md",
